@@ -1,0 +1,8 @@
+{
+  "schema_version":1,
+  "kind":"throwable",
+  "throw":{"speed_blocks_per_tick":1,"inherit_motion":false},
+  "cooldown_ticks":10,
+  "lifetime_ticks":200,
+  "components":[{"id":"signal","type":"pulse","period_ticks":20,"on_ticks":5}]
+}

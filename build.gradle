@@ -1,0 +1,123 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'org.parchmentmc.librarian.forgegradle' version '1.2.0'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = "${mod_id}-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+    runs {
+        configureEach {
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            // 前置以发行 JAR 形式加入开发运行时；其 mixin refmap 需要按本工程 SRG 重映射
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {
+            workingDirectory project.file('run/client')
+            jvmArgs "-Xmx4g"
+        }
+        server {
+            workingDirectory project.file(providers.gradleProperty('serverRunDir').getOrElse('run/server'))
+        }
+    }
+}
+
+repositories {
+    maven { name = 'AliyunPublic'; url = 'https://maven.aliyun.com/repository/public' }
+    maven { name = 'AliyunCentral'; url = 'https://maven.aliyun.com/repository/central' }
+    mavenCentral()
+    flatDir {
+        dirs providers.gradleProperty('vehicleLibDir').get(), providers.gradleProperty('rvpLibDir').get()
+    }
+    maven {
+        url = 'https://jitpack.io'
+        content {
+            includeGroup 'com.github.mcmodderanchor'
+            includeGroup 'com.maydaymemory'
+        }
+    }
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    // 前置保留为外部模组，仅编译/开发运行使用，发行包不内嵌上游
+    implementation fg.deobf('libs:ywzj_vehicle-1.20.1:0.6.3-all')
+    implementation fg.deobf('libs:ywzj_rvp-1.20.1:0.1.3_0.6.3-all')
+    // 物品/实体渲染使用前置内嵌的同版 SBM（SlotModel 等）；仅编译期引用，运行由前置提供
+    compileOnly fg.deobf('com.github.mcmodderanchor:simplebedrockmodel:2.6.0-forge-mc1.20.1')
+    // SBM 烘焙模型 API 暴露 MAE 类型；仅编译期引用，运行由前置内嵌同版提供
+    compileOnly('com.maydaymemory:mae:1.1.2') {
+        exclude group: 'com.google.code.findbugs', module: 'jsr305'
+        exclude group: 'it.unimi.dsi', module: 'fastutil'
+        exclude group: 'org.joml', module: 'joml'
+    }
+}
+
+tasks.named('compileJava').configure {
+    // clean + FROM-CACHE 可跳过写入 build/classes，导致开发运行 NoClassDefFoundError
+    outputs.cacheIf { false }
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version: forge_version, forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+    // 内容包单一来源为工程根 rvp_tactical/（data/ 与 assets/），随 jar 发布为内置默认资源；
+    // 运行时游戏目录下的同名 rvp_tactical/ 文件夹会作为高优先级外部包叠加（可覆盖/扩展）。
+    from('rvp_tactical') {
+        include 'data/**'
+        include 'assets/**'
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+}

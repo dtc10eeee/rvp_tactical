@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "placeable",
+  "cooldown_ticks": 10,
+  "lifetime_ticks": 1200,
+  "components": [
+    {"id":"light","type":"pulse","period_ticks":20,"on_ticks":5},
+    {"id":"pickup","type":"recover","access":"owner"}
+  ]
+}

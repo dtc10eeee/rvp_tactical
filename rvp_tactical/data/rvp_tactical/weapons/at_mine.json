@@ -1,0 +1,54 @@
+{
+  "type": "rvp:bomb",
+  "name": "TM-62 Anti-Tank Mine",
+  "name_CN": "TM-62 反坦克地雷",
+  "velocity": 0,
+  "inaccuracy": 0,
+  "life": 12000,
+  "damage": 0,
+  "recoil": 0,
+  "shoot_interval": 10,
+  "max_capacity": 1,
+  "x_rot_max": 90,
+  "x_rot_min": -90,
+  "y_rot_max": 180,
+  "y_rot_min": -180,
+  "guidance_data": {
+    "guidance_type": "NONE"
+  },
+  "collision_data": {
+    "direct_damage": 0
+  },
+  "fuse_data": {
+    "detonate_on_life_end": false
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "damage": 500,
+      "radius": 18,
+      "destroy_block": true,
+      "explosion_damage_factor": {
+        "player": 0.0857,
+        "living": 0.0857,
+        "vehicle_default": 1.0,
+        "vehicles": {
+          "ywzj_vehicle:tracked_vehicle": 0.9,
+          "ywzj_vehicle:wheeled_vehicle": 1.2,
+          "ywzj_vehicle:vessel_vehicle": 2.0
+        }
+      }
+    }
+  },
+  "deployment_data": {
+    "enabled": true,
+    "stick_to_block": false,
+    "stick_to_vehicle": false,
+    "arm_ticks": 20,
+    "proximity_trigger": true,
+    "trigger_radius": 1.0,
+    "trigger_targets": ["vehicle"],
+    "owner_immune": false,
+    "deploy_on_spawn": true
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "schema_version":1,
+  "kind":"placeable",
+  "cooldown_ticks":10,
+  "rvp_weapon":"example:payload_b"
+}

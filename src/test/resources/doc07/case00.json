@@ -1,0 +1,11 @@
+{
+  "namespace": "rvp_tactical",
+  "title": "RVP Tactical Equipment",
+  "description": "战术道具基础包",
+  "version": "0.1.0",
+  "authors": [],
+  "dependencies": {
+    "ywzj_vehicle": "[0.6.3,)",
+    "ywzj_rvp": "[0.1.3_0.6.3,)"
+  }
+}

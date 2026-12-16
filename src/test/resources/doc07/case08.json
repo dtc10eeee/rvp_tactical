@@ -1,0 +1,10 @@
+{
+  "schema_version":1,
+  "kind":"placeable",
+  "cooldown_ticks":20,
+  "lifetime_ticks":6000,
+  "components":[
+    {"id":"light","type":"pulse","period_ticks":40,"on_ticks":8},
+    {"id":"rally","type":"respawn_point","audience":"owner_or_squad","uses":3,"survive_owner_death":true}
+  ]
+}

@@ -1,0 +1,59 @@
+package org.ywzj.rvp.tactical.registry;
+
+import java.util.Comparator;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+import org.ywzj.vehicle.all.AllItems;
+import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+import org.ywzj.rvp.tactical.item.EquipmentItem;
+import org.ywzj.rvp.tactical.item.EquipmentStackData;
+import org.ywzj.rvp.tactical.item.RemoteDetonatorItem;
+import org.ywzj.rvp.tactical.server.ServerEquipmentCatalog;
+
+public final class EquipmentRegistries {
+
+    public static final DeferredRegister<Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, TacticalEquipmentMod.MOD_ID);
+    public static final DeferredRegister<CreativeModeTab> TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, TacticalEquipmentMod.MOD_ID);
+
+    /** 通用道具物品：定义 ID 存在物品栈 NBT，物品不按配置逐个注册。 */
+    public static final RegistryObject<Item> EQUIPMENT = ITEMS.register("equipment",
+            () -> new EquipmentItem(new Item.Properties().stacksTo(1)));
+
+    /** C4 遥控起爆器：右键引爆自己名下最早投放的有效 C4。 */
+    public static final RegistryObject<Item> C4_REMOTE = ITEMS.register("c4_remote",
+            () -> new RemoteDetonatorItem(new Item.Properties().stacksTo(1)));
+
+    /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
+    public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
+            () -> CreativeModeTab.builder()
+                    .title(Component.translatable("tab.rvp_tactical.tactical"))
+                    .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(new ResourceLocation("rvp", "textures/tab.png")))
+                    .displayItems((params, output) -> {
+                        output.accept(C4_REMOTE.get());
+                        ServerEquipmentCatalog.current().definitions().keySet().stream()
+                                .sorted(Comparator.comparing(ResourceLocation::toString))
+                                .forEach(id -> {
+                                    ItemStack stack = new ItemStack(EQUIPMENT.get());
+                                    EquipmentStackData.write(stack, EquipmentStackData.preview(id));
+                                    output.accept(stack);
+                                });
+                    })
+                    .build());
+
+    private EquipmentRegistries() {}
+
+    public static void register(IEventBus modBus) {
+        ITEMS.register(modBus);
+        TABS.register(modBus);
+    }
+}

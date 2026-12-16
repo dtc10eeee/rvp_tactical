@@ -1,0 +1,133 @@
+package org.ywzj.rvp.tactical.client;
+
+import com.github.mcmodderanchor.simplebedrockmodel.v1.common.resource.pojo.BedrockModelPOJO;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
+import net.minecraft.util.profiling.ProfilerFiller;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.ywzj.rvp.client.resource.vehicle.RVP_BedrockBackend;
+import org.ywzj.rvp.client.resource.vehicle.RVP_VehicleModelFactory;
+import org.ywzj.rvp.tactical.data.DisplayCodec;
+import org.ywzj.rvp.tactical.data.EquipmentDisplay;
+import org.ywzj.rvp.tactical.data.EquipmentValidationException;
+import org.ywzj.vehicle.client.resource.vehicle.VehicleBedrockModel;
+import org.ywzj.vehicle.custom.serialize.GsonUtil;
+
+/**
+ * 客户端道具显示定义与 Bedrock 模型重载监听：读取 {@code assets/<ns>/display/equipment/**.json}
+ * 及其引用的 {@code assets/<ns>/models/bedrock/**.json}，准备阶段只解析，应用阶段用 RVP 烘焙路径
+ * 生成 3D 模型并整代发布。显示定义任一错误则保留上一代；单个模型缺失/烘焙失败只回退图标，不拖垮整批。
+ */
+public final class EquipmentDisplayReloadListener
+        extends SimplePreparableReloadListener<EquipmentDisplayReloadListener.Prepared> {
+
+    public static final EquipmentDisplayReloadListener INSTANCE = new EquipmentDisplayReloadListener();
+    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final int MAX_FILE_BYTES = 512 * 1024;
+    private static final String DISPLAY_PREFIX = "display/equipment/";
+    private static final String MODEL_PREFIX = "models/bedrock/";
+
+    public record Prepared(Map<ResourceLocation, EquipmentDisplay> displays,
+                           Map<ResourceLocation, BedrockModelPOJO> models,
+                           boolean failed) {
+    }
+
+    private EquipmentDisplayReloadListener() {}
+
+    @Override
+    protected Prepared prepare(ResourceManager manager, ProfilerFiller profiler) {
+        Map<ResourceLocation, EquipmentDisplay> result = new LinkedHashMap<>();
+        boolean failed = false;
+        for (Map.Entry<ResourceLocation, Resource> entry : manager.listResources("display/equipment",
+                id -> id.getPath().endsWith(".json")).entrySet()) {
+            ResourceLocation key = entry.getKey();
+            String path = key.getPath();
+            String origin = "assets/" + key.getNamespace() + "/" + path;
+            if (!path.startsWith(DISPLAY_PREFIX) || !path.endsWith(".json")
+                    || path.length() <= DISPLAY_PREFIX.length() + ".json".length()) {
+                LOGGER.warn("[rvp_tactical] 忽略非法显示路径: {}", origin);
+                failed = true;
+                continue;
+            }
+            ResourceLocation id = new ResourceLocation(key.getNamespace(),
+                    path.substring(DISPLAY_PREFIX.length(), path.length() - ".json".length()));
+            try (InputStream in = entry.getValue().open()) {
+                byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
+                if (bytes.length > MAX_FILE_BYTES) {
+                    LOGGER.error("[rvp_tactical] 显示定义超过大小上限 {} 字节: {}", MAX_FILE_BYTES, origin);
+                    failed = true;
+                    continue;
+                }
+                EquipmentDisplay display = DisplayCodec.decode(origin, new String(bytes, StandardCharsets.UTF_8));
+                if (result.put(id, display) != null) {
+                    LOGGER.error("[rvp_tactical] 重复的显示定义 ID: {} ({})", id, origin);
+                    failed = true;
+                }
+            } catch (IOException | EquipmentValidationException e) {
+                LOGGER.error("[rvp_tactical] 显示定义解析失败 {}: {}", origin, e.getMessage());
+                failed = true;
+            }
+        }
+
+        Map<ResourceLocation, BedrockModelPOJO> models = new LinkedHashMap<>();
+        Set<ResourceLocation> modelIds = new LinkedHashSet<>();
+        for (EquipmentDisplay display : result.values()) {
+            modelIds.add(display.model());
+        }
+        for (ResourceLocation modelId : modelIds) {
+            ResourceLocation resourceId = new ResourceLocation(modelId.getNamespace(),
+                    MODEL_PREFIX + modelId.getPath() + ".json");
+            Resource resource = manager.getResource(resourceId).orElse(null);
+            if (resource == null) {
+                LOGGER.error("[rvp_tactical] 找不到道具模型文件: {}", resourceId);
+                continue;
+            }
+            try (InputStream in = resource.open()) {
+                byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
+                if (bytes.length > MAX_FILE_BYTES) {
+                    LOGGER.error("[rvp_tactical] 模型文件超过大小上限 {} 字节: {}", MAX_FILE_BYTES, resourceId);
+                    continue;
+                }
+                BedrockModelPOJO pojo = GsonUtil.GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), BedrockModelPOJO.class);
+                if (pojo == null) {
+                    LOGGER.error("[rvp_tactical] 道具模型解析为空: {}", resourceId);
+                    continue;
+                }
+                models.put(modelId, pojo);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.error("[rvp_tactical] 道具模型解析失败 {}: {}", resourceId, e.getMessage());
+            }
+        }
+        return new Prepared(result, models, failed);
+    }
+
+    @Override
+    protected void apply(Prepared prepared, ResourceManager manager, ProfilerFiller profiler) {
+        if (prepared.failed()) {
+            LOGGER.error("[rvp_tactical] 客户端显示定义存在错误，保留上一代（{} 条）", EquipmentClientDisplays.all().size());
+            return;
+        }
+        Map<ResourceLocation, VehicleBedrockModel> baked = new LinkedHashMap<>();
+        for (Map.Entry<ResourceLocation, BedrockModelPOJO> entry : prepared.models().entrySet()) {
+            try {
+                baked.put(entry.getKey(),
+                        RVP_VehicleModelFactory.createVehicleModel(entry.getValue(), java.util.List.of(), RVP_BedrockBackend.RVP));
+            } catch (RuntimeException e) {
+                LOGGER.error("[rvp_tactical] 道具模型烘焙失败 {}: {}", entry.getKey(), e.toString());
+            }
+        }
+        EquipmentClientDisplays.publish(prepared.displays(), baked);
+        LOGGER.info("[rvp_tactical] 客户端显示定义已加载：{} 条，3D 模型 {} 个",
+                prepared.displays().size(), baked.size());
+    }
+}

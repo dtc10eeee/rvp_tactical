@@ -1,0 +1,55 @@
+{
+  "type": "rvp:bomb",
+  "name": "C4 Explosive",
+  "name_CN": "C4 炸药",
+  "velocity": 1.0,
+  "inaccuracy": 0,
+  "life": 12000,
+  "damage": 0,
+  "recoil": 0,
+  "shoot_interval": 10,
+  "max_capacity": 1,
+  "x_rot_max": 90,
+  "x_rot_min": -90,
+  "y_rot_max": 180,
+  "y_rot_min": -180,
+  "guidance_data": {
+    "guidance_type": "NONE"
+  },
+  "collision_data": {
+    "direct_damage": 0
+  },
+  "fuse_data": {
+    "entity_collision_safe_tick": 0,
+    "detonate_on_life_end": false
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "damage": 500,
+      "radius": 18,
+      "destroy_block": true,
+      "explosion_damage_factor": {
+        "player": 0.0857,
+        "living": 0.0857,
+        "vehicle_default": 1.0,
+        "vehicles": {
+          "ywzj_vehicle:tracked_vehicle": 0.9,
+          "ywzj_vehicle:wheeled_vehicle": 1.2,
+          "ywzj_vehicle:vessel_vehicle": 2.0
+        }
+      }
+    }
+  },
+  "deployment_data": {
+    "enabled": true,
+    "stick_to_block": true,
+    "stick_to_vehicle": true,
+    "arm_ticks": 0,
+    "proximity_trigger": false,
+    "trigger_radius": 0,
+    "trigger_targets": ["living", "vehicle"],
+    "owner_immune": true,
+    "deploy_on_spawn": false
+  }
+}

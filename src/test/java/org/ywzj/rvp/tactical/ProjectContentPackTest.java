@@ -1,0 +1,140 @@
+package org.ywzj.rvp.tactical;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import net.minecraft.resources.ResourceLocation;
+import org.junit.jupiter.api.Test;
+import org.ywzj.rvp.tactical.data.DisplayCodec;
+import org.ywzj.rvp.tactical.data.EquipmentCatalog;
+import org.ywzj.rvp.tactical.data.EquipmentDefinition;
+import org.ywzj.rvp.tactical.data.EquipmentDisplay;
+import org.ywzj.rvp.tactical.data.EquipmentKind;
+import org.ywzj.rvp.tactical.data.ManifestCodec;
+import org.ywzj.rvp.tactical.data.StrictJson;
+
+/** 校验工程根目录 rvp_tactical/ 内容包（data/ 与 assets/）的数据与数值要求。 */
+class ProjectContentPackTest {
+
+    private static final Path PACK = Path.of("rvp_tactical");
+
+    private static String read(String relative) throws IOException {
+        return Files.readString(PACK.resolve(relative), StandardCharsets.UTF_8);
+    }
+
+    private static JsonObject json(String relative) throws IOException {
+        return StrictJson.parse(relative, read(relative)).getAsJsonObject();
+    }
+
+    private static void assertExplosion(JsonObject weapon) {
+        JsonObject explosion = weapon.getAsJsonObject("detonate_data").getAsJsonObject("explosion_data");
+        assertEquals(true, explosion.get("explode").getAsBoolean());
+        assertEquals(500, explosion.get("damage").getAsInt(), "爆炸伤害应为 uav_c4 原值 1000 的一半");
+        assertEquals(18, explosion.get("radius").getAsInt());
+        assertEquals(true, explosion.get("destroy_block").getAsBoolean());
+        JsonObject factor = explosion.getAsJsonObject("explosion_damage_factor");
+        assertEquals(0.0857, factor.get("player").getAsDouble());
+        assertEquals(0.0857, factor.get("living").getAsDouble());
+        assertEquals(1.0, factor.get("vehicle_default").getAsDouble());
+        JsonObject vehicles = factor.getAsJsonObject("vehicles");
+        assertEquals(0.9, vehicles.get("ywzj_vehicle:tracked_vehicle").getAsDouble());
+        assertEquals(1.2, vehicles.get("ywzj_vehicle:wheeled_vehicle").getAsDouble());
+        assertEquals(2.0, vehicles.get("ywzj_vehicle:vessel_vehicle").getAsDouble());
+    }
+
+    @Test
+    void equipmentDefinitionsValid() throws IOException {
+        var manifest = ManifestCodec.decode("manifest.json", read("data/rvp_tactical/tactical/manifest.json"));
+        var c4 = new EquipmentCatalog.EquipmentFile("c4.json", read("data/rvp_tactical/equipment/c4.json"));
+        var mine = new EquipmentCatalog.EquipmentFile("at_mine.json", read("data/rvp_tactical/equipment/at_mine.json"));
+        EquipmentCatalog catalog = EquipmentCatalog.build(1, List.of(new EquipmentCatalog.PackInput(
+                "rvp_tactical", manifest, List.of(c4, mine), List.of())), null);
+
+        EquipmentDefinition c4Def = catalog.definition(new ResourceLocation("rvp_tactical:c4")).orElseThrow();
+        assertTrue(c4Def.isNative());
+        assertEquals(EquipmentKind.THROWABLE, c4Def.kind());
+        assertEquals(new ResourceLocation("rvp_tactical:c4"), c4Def.rvpWeapon());
+
+        EquipmentDefinition mineDef = catalog.definition(new ResourceLocation("rvp_tactical:at_mine")).orElseThrow();
+        assertTrue(mineDef.isNative());
+        assertEquals(EquipmentKind.PLACEABLE, mineDef.kind());
+        assertEquals(new ResourceLocation("rvp_tactical:at_mine"), mineDef.rvpWeapon());
+    }
+
+    @Test
+    void displaysAndAssetsPresent() throws IOException {
+        EquipmentDisplay c4 = DisplayCodec.decode("c4 display", read("assets/rvp_tactical/display/equipment/c4.json"));
+        assertEquals(new ResourceLocation("rvp_tactical:equipment/c4"), c4.model());
+        assertEquals(new ResourceLocation("rvp_tactical:textures/equipment/c4.png"), c4.texture());
+        assertEquals(new ResourceLocation("rvp_tactical:textures/item/c4.png"), c4.icon());
+
+        EquipmentDisplay mine = DisplayCodec.decode("at_mine display", read("assets/rvp_tactical/display/equipment/at_mine.json"));
+        assertEquals(new ResourceLocation("rvp_tactical:equipment/at_mine"), mine.model());
+        assertEquals(new ResourceLocation("rvp_tactical:textures/equipment/at_mine.png"), mine.texture());
+        assertEquals(new ResourceLocation("rvp_tactical:textures/item/at_mine.png"), mine.icon());
+
+        assertEquals("rvp_tactical:equipment/c4",
+                json("assets/rvp_tactical/display/weapon/c4.json").get("model").getAsString());
+        assertEquals("rvp_tactical:equipment/at_mine",
+                json("assets/rvp_tactical/display/weapon/at_mine.json").get("model").getAsString());
+
+        for (String asset : List.of(
+                "assets/rvp_tactical/models/bedrock/equipment/c4.json",
+                "assets/rvp_tactical/models/bedrock/equipment/at_mine.json",
+                "assets/rvp_tactical/textures/equipment/c4.png",
+                "assets/rvp_tactical/textures/equipment/at_mine.png",
+                "assets/rvp_tactical/textures/item/c4.png",
+                "assets/rvp_tactical/textures/item/at_mine.png")) {
+            assertTrue(Files.isRegularFile(PACK.resolve(asset)), "缺少资源文件 " + asset);
+        }
+        // 模型文件本身必须是严格合法 JSON
+        json("assets/rvp_tactical/models/bedrock/equipment/c4.json");
+        json("assets/rvp_tactical/models/bedrock/equipment/at_mine.json");
+
+        assertTrue(read("assets/rvp_tactical/lang/zh_cn.json").contains("equipment.rvp_tactical.c4"));
+        assertTrue(read("assets/rvp_tactical/lang/zh_cn.json").contains("equipment.rvp_tactical.at_mine"));
+        assertTrue(Files.notExists(Path.of("limitless_vehicle")), "道具不应再放进 limitless_vehicle 载具包目录");
+    }
+
+    @Test
+    void c4WeaponValues() throws IOException {
+        JsonObject weapon = json("data/rvp_tactical/weapons/c4.json");
+        assertEquals("rvp:bomb", weapon.get("type").getAsString());
+        assertExplosion(weapon);
+        JsonObject deployment = weapon.getAsJsonObject("deployment_data");
+        assertEquals(true, deployment.get("enabled").getAsBoolean());
+        assertEquals(true, deployment.get("stick_to_block").getAsBoolean());
+        assertEquals(true, deployment.get("stick_to_vehicle").getAsBoolean());
+        assertEquals(false, deployment.get("proximity_trigger").getAsBoolean());
+        assertEquals(false, deployment.get("deploy_on_spawn").getAsBoolean());
+        assertEquals(0, weapon.getAsJsonObject("fuse_data").get("entity_collision_safe_tick").getAsInt());
+    }
+
+    @Test
+    void atMineWeaponValues() throws IOException {
+        JsonObject weapon = json("data/rvp_tactical/weapons/at_mine.json");
+        assertEquals("rvp:bomb", weapon.get("type").getAsString());
+        assertExplosion(weapon);
+        JsonObject deployment = weapon.getAsJsonObject("deployment_data");
+        assertEquals(true, deployment.get("enabled").getAsBoolean());
+        assertEquals(true, deployment.get("deploy_on_spawn").getAsBoolean());
+        assertEquals(true, deployment.get("proximity_trigger").getAsBoolean());
+        assertEquals(false, deployment.get("stick_to_block").getAsBoolean());
+        assertEquals(false, deployment.get("stick_to_vehicle").getAsBoolean());
+        assertEquals(false, deployment.get("owner_immune").getAsBoolean(), "压炸地雷不应免疫任何车辆（含己方）");
+        assertTrue(deployment.get("trigger_radius").getAsDouble() > 0
+                && deployment.get("trigger_radius").getAsDouble() <= 1.5);
+        JsonArray targets = deployment.getAsJsonArray("trigger_targets");
+        assertEquals(1, targets.size());
+        assertEquals("vehicle", targets.get(0).getAsString());
+        assertFalse(weapon.getAsJsonObject("fuse_data").has("entity_collision_safe_tick"));
+    }
+}

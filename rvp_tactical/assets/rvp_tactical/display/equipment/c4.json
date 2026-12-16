@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "type": "rvp_tactical:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_tactical:equipment/c4",
+  "texture": "rvp_tactical:textures/equipment/c4.png",
+  "icon": "rvp_tactical:textures/item/c4.png",
+  "transforms": {
+    "ground": {"scale": [2.0, 2.0, 2.0]},
+    "first_person_left_hand": {"scale": [2.4, 2.4, 2.4]},
+    "first_person_right_hand": {"scale": [2.4, 2.4, 2.4]},
+    "third_person_left_hand": {"scale": [2.4, 2.4, 2.4]},
+    "third_person_right_hand": {"scale": [2.4, 2.4, 2.4]}
+  }
+}

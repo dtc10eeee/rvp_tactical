@@ -1,0 +1,5 @@
+newmtl c4
+Kd 1 1 1
+Ks 0.19 0.19 0.19
+Ns 25
+map_Kd c4.png

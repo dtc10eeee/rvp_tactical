@@ -1,0 +1,115 @@
+package org.ywzj.rvp.tactical.client.render;
+
+import com.github.mcmodderanchor.simplebedrockmodel.v1.client.model.SlotModel;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.model.geom.EntityModelSet;
+import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
+import org.ywzj.rvp.tactical.client.EquipmentClientDisplays;
+import org.ywzj.rvp.tactical.data.EquipmentDisplay;
+import org.ywzj.vehicle.client.resource.vehicle.VehicleBedrockModel;
+
+/**
+ * 通用道具物品渲染器：按栈内定义 ID 读取客户端显示定义与已烘焙 Bedrock 模型。
+ * 仅在手持（第一/第三人称左右手）与掉落物上下文绘制 3D 模型（SBM + RVP 烘焙路径）；
+ * 物品栏 GUI、展示框、头部等上下文绘制 2D 图标以控制渲染开销，缺图标时才回退 3D 模型。
+ */
+public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
+
+    private static final SlotModel SLOT_MODEL = new SlotModel();
+
+    public EquipmentItemRenderer(BlockEntityRenderDispatcher dispatcher, EntityModelSet modelSet) {
+        super(dispatcher, modelSet);
+    }
+
+    @Override
+    public void renderByItem(ItemStack stack, ItemDisplayContext context, PoseStack poseStack,
+                             MultiBufferSource buffer, int packedLight, int packedOverlay) {
+        EquipmentClientDisplays.ClientEntry entry = EquipmentClientDisplays.entry(stack).orElse(null);
+        if (entry == null) {
+            return;
+        }
+        EquipmentDisplay display = entry.display();
+        VehicleBedrockModel model = entry.model();
+        if (usesModel(context) && model != null) {
+            renderModel(model, display, context, poseStack, buffer, packedLight);
+        } else if (display.icon() != null) {
+            renderIcon(display.icon(), context, poseStack, buffer, packedLight, packedOverlay);
+        } else if (model != null) {
+            renderModel(model, display, context, poseStack, buffer, packedLight);
+        }
+    }
+
+    /** 只有手持与掉落物走 3D 模型；物品栏 GUI、展示框、头部等走 2D 图标。 */
+    private static boolean usesModel(ItemDisplayContext context) {
+        return switch (context) {
+            case GROUND, FIRST_PERSON_LEFT_HAND, FIRST_PERSON_RIGHT_HAND,
+                 THIRD_PERSON_LEFT_HAND, THIRD_PERSON_RIGHT_HAND -> true;
+            default -> false;
+        };
+    }
+
+    private static void renderModel(VehicleBedrockModel model, EquipmentDisplay display, ItemDisplayContext context,
+                                    PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
+        poseStack.pushPose();
+        try {
+            // 局部原点移到物品中心，再按显示定义对应上下文的 T · Rx · Ry · Rz · S 施加变换
+            poseStack.translate(0.5D, 0.5D, 0.5D);
+            EquipmentDisplay.Transform transform = display.transforms().get(contextKey(context));
+            if (transform != null) {
+                if (transform.translation() != null) {
+                    poseStack.translate(transform.translation().x(), transform.translation().y(), transform.translation().z());
+                }
+                if (transform.rotation() != null) {
+                    poseStack.mulPose(Axis.XP.rotationDegrees((float) transform.rotation().x()));
+                    poseStack.mulPose(Axis.YP.rotationDegrees((float) transform.rotation().y()));
+                    poseStack.mulPose(Axis.ZP.rotationDegrees((float) transform.rotation().z()));
+                }
+                if (transform.scale() != null) {
+                    poseStack.scale((float) transform.scale().x(), (float) transform.scale().y(), (float) transform.scale().z());
+                }
+            }
+            model.renderToBuffer(model.createBakedInstance(), poseStack, buffer, display.texture(), packedLight);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    private static void renderIcon(ResourceLocation icon, ItemDisplayContext context, PoseStack poseStack,
+                                   MultiBufferSource buffer, int packedLight, int packedOverlay) {
+        poseStack.pushPose();
+        try {
+            poseStack.translate(0.5D, 0.5D, 0.5D);
+            if (context == ItemDisplayContext.FIXED) {
+                poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+                poseStack.translate(0.0D, 0.0D, -0.5D);
+            }
+            VertexConsumer consumer = buffer.getBuffer(RenderType.entityTranslucent(icon));
+            SLOT_MODEL.renderToBuffer(poseStack, consumer, packedLight, packedOverlay, 1.0F, 1.0F, 1.0F, 1.0F);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    private static String contextKey(ItemDisplayContext context) {
+        return switch (context) {
+            case NONE -> "none";
+            case GUI -> "gui";
+            case FIXED -> "fixed";
+            case GROUND -> "ground";
+            case HEAD -> "head";
+            case FIRST_PERSON_LEFT_HAND -> "first_person_left_hand";
+            case FIRST_PERSON_RIGHT_HAND -> "first_person_right_hand";
+            case THIRD_PERSON_LEFT_HAND -> "third_person_left_hand";
+            case THIRD_PERSON_RIGHT_HAND -> "third_person_right_hand";
+        };
+    }
+}

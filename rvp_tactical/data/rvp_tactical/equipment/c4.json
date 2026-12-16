@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "throwable",
+  "cooldown_ticks": 10,
+  "throw": {"speed_blocks_per_tick": 1.0, "inherit_motion": false},
+  "rvp_weapon": "rvp_tactical:c4"
+}

@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "type": "rvp_tactical:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_tactical:equipment/beacon",
+  "texture": "rvp_tactical:textures/equipment/beacon.png",
+  "animations": "rvp_tactical:equipment/beacon.animation",
+  "transforms": {
+    "gui": {"scale":[0.8,0.8,0.8],"rotation":[20,35,0]},
+    "first_person_right_hand": {"translation":[0.1,-0.1,0]},
+    "ground": {"scale":[0.5,0.5,0.5]},
+    "deployed": {"translation":[0,0,0]}
+  },
+  "sounds": {
+    "deploy":"minecraft:block.stone.place",
+    "recover":"minecraft:entity.item.pickup"
+  }
+}
