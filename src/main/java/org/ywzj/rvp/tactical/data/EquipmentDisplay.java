@@ -27,7 +27,7 @@ public record EquipmentDisplay(
         @Nullable ResourceLocation recoverSound) {
 
     public static final int SCHEMA_VERSION = 1;
-    public static final String TYPE = "rvp_tactical:equipment";
+    public static final String TYPE = "rvp_gadget:equipment";
     public static final String BEDROCK_BACKEND = "rvp";
 
     public EquipmentDisplay {

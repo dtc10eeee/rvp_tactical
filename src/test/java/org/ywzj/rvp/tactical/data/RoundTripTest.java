@@ -26,8 +26,8 @@ class RoundTripTest {
     @Test
     void equipmentRoundTrip() {
         ResourceLocation[] ids = {
-                id("rvp_tactical:beacon"), id("rvp_tactical:signal_marker"),
-                id("rvp_tactical:respawn_beacon"), id("rvp_tactical:c4"), id("rvp_tactical:at_mine")};
+                id("rvp_gadget:beacon"), id("rvp_gadget:signal_marker"),
+                id("rvp_gadget:respawn_beacon"), id("rvp_gadget:c4"), id("rvp_gadget:at_mine")};
         int[] cases = {3, 7, 8, 9, 10};
         for (int i = 0; i < cases.length; i++) {
             EquipmentDefinition original = EquipmentCodec.decode("case", ids[i], Doc07SchemaCasesTest.load(cases[i]));
@@ -40,29 +40,29 @@ class RoundTripTest {
     @Test
     void optionalFieldsStayOmitted() {
         JsonObject c4 = EquipmentCodec.encode(
-                EquipmentCodec.decode("case", id("rvp_tactical:c4"), Doc07SchemaCasesTest.load(9)));
+                EquipmentCodec.decode("case", id("rvp_gadget:c4"), Doc07SchemaCasesTest.load(9)));
         assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon"), keys(c4));
         assertFalse(c4.has("lifetime_ticks"));
         assertFalse(c4.has("components"));
 
         JsonObject mine = EquipmentCodec.encode(
-                EquipmentCodec.decode("case", id("rvp_tactical:at_mine"), Doc07SchemaCasesTest.load(10)));
+                EquipmentCodec.decode("case", id("rvp_gadget:at_mine"), Doc07SchemaCasesTest.load(10)));
         assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "rvp_weapon"), keys(mine));
         assertFalse(mine.has("throw"));
 
         JsonObject beacon = EquipmentCodec.encode(
-                EquipmentCodec.decode("case", id("rvp_tactical:beacon"), Doc07SchemaCasesTest.load(3)));
+                EquipmentCodec.decode("case", id("rvp_gadget:beacon"), Doc07SchemaCasesTest.load(3)));
         assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components"), keys(beacon));
 
         JsonObject marker = EquipmentCodec.encode(
-                EquipmentCodec.decode("case", id("rvp_tactical:signal_marker"), Doc07SchemaCasesTest.load(7)));
+                EquipmentCodec.decode("case", id("rvp_gadget:signal_marker"), Doc07SchemaCasesTest.load(7)));
         assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "throw", "lifetime_ticks", "components"), keys(marker));
 
         JsonArray components = beacon.getAsJsonArray("components");
         assertEquals(List.of("id", "type", "period_ticks", "on_ticks"), keys(components.get(0).getAsJsonObject()));
         assertEquals(List.of("id", "type", "access"), keys(components.get(1).getAsJsonObject()));
         JsonObject respawn = EquipmentCodec.encode(
-                EquipmentCodec.decode("case", id("rvp_tactical:respawn_beacon"), Doc07SchemaCasesTest.load(8)));
+                EquipmentCodec.decode("case", id("rvp_gadget:respawn_beacon"), Doc07SchemaCasesTest.load(8)));
         assertEquals(List.of("id", "type", "audience", "uses", "survive_owner_death"),
                 keys(respawn.getAsJsonArray("components").get(1).getAsJsonObject()));
     }
@@ -93,8 +93,8 @@ class RoundTripTest {
 
     @Test
     void displayOptionalFieldsOmitted() {
-        String minimal = "{\"schema_version\":1,\"type\":\"rvp_tactical:equipment\",\"bedrock_backend\":\"rvp\","
-                + "\"model\":\"rvp_tactical:equipment/c4\",\"texture\":\"rvp_tactical:textures/equipment/c4.png\"}";
+        String minimal = "{\"schema_version\":1,\"type\":\"rvp_gadget:equipment\",\"bedrock_backend\":\"rvp\","
+                + "\"model\":\"rvp_gadget:equipment/c4\",\"texture\":\"rvp_gadget:textures/equipment/c4.png\"}";
         EquipmentDisplay display = DisplayCodec.decode("min", minimal);
         JsonObject encoded = DisplayCodec.encode(display);
         assertEquals(List.of("schema_version", "type", "bedrock_backend", "model", "texture"), keys(encoded));
@@ -106,8 +106,8 @@ class RoundTripTest {
     @Test
     void structureModelRoundTrip() {
         String mine = "{\"schema_version\":1,\"kind\":\"placeable\",\"cooldown_ticks\":10,"
-                + "\"structure_model\":\"rvp_tactical:equipment/at_mine\",\"rvp_weapon\":\"rvp_tactical:at_mine\"}";
-        ResourceLocation id = id("rvp_tactical:at_mine");
+                + "\"structure_model\":\"rvp_gadget:equipment/at_mine\",\"rvp_weapon\":\"rvp_gadget:at_mine\"}";
+        ResourceLocation id = id("rvp_gadget:at_mine");
         EquipmentDefinition original = EquipmentCodec.decode("mine.json", id, mine);
         JsonObject encoded = EquipmentCodec.encode(original);
         assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "structure_model", "rvp_weapon"), keys(encoded));
@@ -116,11 +116,11 @@ class RoundTripTest {
 
     @Test
     void langKeyMapping() {
-        assertEquals("equipment.rvp_tactical.beacon",
-                EquipmentLang.key(new ResourceLocation("rvp_tactical:beacon")));
-        assertEquals("equipment.rvp_tactical.equipment.beacon",
-                EquipmentLang.key(new ResourceLocation("rvp_tactical:equipment/beacon")));
-        assertEquals("equipment.rvp_tactical_extra.beacon",
-                EquipmentLang.key(new ResourceLocation("rvp_tactical_extra:beacon")));
+        assertEquals("equipment.rvp_gadget.beacon",
+                EquipmentLang.key(new ResourceLocation("rvp_gadget:beacon")));
+        assertEquals("equipment.rvp_gadget.equipment.beacon",
+                EquipmentLang.key(new ResourceLocation("rvp_gadget:equipment/beacon")));
+        assertEquals("equipment.rvp_gadget_extra.beacon",
+                EquipmentLang.key(new ResourceLocation("rvp_gadget_extra:beacon")));
     }
 }

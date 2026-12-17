@@ -33,7 +33,7 @@ public final class EquipmentReloadListener
         extends SimplePreparableReloadListener<EquipmentReloadListener.Prepared> {
 
     public static final EquipmentReloadListener INSTANCE = new EquipmentReloadListener();
-    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
     /** 单个数据文件字节上限（防御性预算）。 */
     private static final int MAX_FILE_BYTES = 256 * 1024;
     private static final String WEAPON_PREFIX = "weapons/";
@@ -71,11 +71,11 @@ public final class EquipmentReloadListener
             }
             ServerEquipmentCatalog.publish(catalog);
             ServerWeaponTraits.publish(prepared.weaponTraits());
-            LOGGER.info("[rvp_tactical] 道具目录第 {} 代发布：定义 {} 份，包清单 {} 个，武器属性 {} 条",
+            LOGGER.info("[rvp_gadget] 道具目录第 {} 代发布：定义 {} 份，包清单 {} 个，武器属性 {} 条",
                     catalog.generation(), catalog.definitions().size(), catalog.manifests().size(),
                     prepared.weaponTraits().size());
         } catch (EquipmentValidationException e) {
-            LOGGER.error("[rvp_tactical] 道具目录校验失败（{} 条），保留第 {} 代目录:\n{}",
+            LOGGER.error("[rvp_gadget] 道具目录校验失败（{} 条），保留第 {} 代目录:\n{}",
                     e.issues().size(), ServerEquipmentCatalog.current().generation(), e.getMessage());
         }
     }

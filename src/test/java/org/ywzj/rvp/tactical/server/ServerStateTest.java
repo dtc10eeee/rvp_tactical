@@ -13,7 +13,7 @@ class ServerStateTest {
 
     private static final ResourceLocation OVERWORLD = new ResourceLocation("minecraft:overworld");
     private static final ResourceLocation NETHER = new ResourceLocation("minecraft:the_nether");
-    private static final ResourceLocation C4 = new ResourceLocation("rvp_tactical:c4");
+    private static final ResourceLocation C4 = new ResourceLocation("rvp_gadget:c4");
 
     @Test
     void ledgerRecordsAndFiltersByOwnerAndDimension() {
@@ -53,7 +53,7 @@ class ServerStateTest {
         UseCooldown cooldown = new UseCooldown();
         UUID player = UUID.randomUUID();
         UUID other = UUID.randomUUID();
-        ResourceLocation mine = new ResourceLocation("rvp_tactical:at_mine");
+        ResourceLocation mine = new ResourceLocation("rvp_gadget:at_mine");
 
         assertTrue(cooldown.ready(player, C4, 100L));
         assertEquals(0L, cooldown.remaining(player, C4, 100L));

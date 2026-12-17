@@ -36,7 +36,7 @@ public final class EquipmentRegistries {
     /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
     public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
             () -> CreativeModeTab.builder()
-                    .title(Component.translatable("tab.rvp_tactical.tactical"))
+                    .title(Component.translatable("tab.rvp_gadget.tactical"))
                     .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(new ResourceLocation("rvp", "textures/tab.png")))
                     .displayItems((params, output) -> {
                         output.accept(C4_REMOTE.get());

@@ -1,0 +1,19 @@
+{
+  "tab.rvp_gadget.tactical": "RVP Tactical Equipment",
+  "item.rvp_gadget.equipment": "Tactical Equipment",
+  "item.rvp_gadget.c4_remote": "C4 Remote",
+  "equipment.rvp_gadget.c4": "C4 Explosive",
+  "equipment.rvp_gadget.at_mine": "TM-62 Anti-Tank Mine",
+  "message.rvp_gadget.remote_detonated": "Detonated",
+  "message.rvp_gadget.no_remote_target": "No C4 to detonate",
+  "message.rvp_gadget.not_ready": "Equipment catalog is not ready",
+  "message.rvp_gadget.invalid_stack": "This item has no valid instance",
+  "message.rvp_gadget.unknown_definition": "Equipment definition not found",
+  "message.rvp_gadget.cooldown": "On cooldown, %s s remaining",
+  "message.rvp_gadget.unsupported_weapon": "Referenced RVP weapon is unavailable",
+  "message.rvp_gadget.no_block_target": "Aim at a block first",
+  "message.rvp_gadget.spawn_failed": "Failed to deploy",
+  "message.rvp_gadget.vehicle_place_unsupported": "This equipment cannot be placed on vehicles",
+  "message.rvp_gadget.deployed": "Deployed",
+  "message.rvp_gadget.not_supported": "This equipment cannot be used yet"
+}

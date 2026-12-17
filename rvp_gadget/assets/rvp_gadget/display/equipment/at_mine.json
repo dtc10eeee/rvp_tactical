@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "type": "rvp_tactical:equipment",
+  "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_tactical:equipment/at_mine",
-  "texture": "rvp_tactical:textures/equipment/at_mine.png",
-  "icon": "rvp_tactical:textures/item/at_mine.png",
+  "model": "rvp_gadget:equipment/at_mine",
+  "texture": "rvp_gadget:textures/equipment/at_mine.png",
+  "icon": "rvp_gadget:textures/item/at_mine.png",
   "transforms": {
     "ground": {"scale": [2.0, 2.0, 2.0]},
     "first_person_left_hand": {"scale": [2.4, 2.4, 2.4]},

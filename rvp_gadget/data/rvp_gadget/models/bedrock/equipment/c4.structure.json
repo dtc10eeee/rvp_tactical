@@ -3,7 +3,7 @@
   "minecraft:geometry": [
     {
       "description": {
-        "identifier": "geometry.rvp_tactical.at_mine.structure",
+        "identifier": "geometry.rvp_gadget.c4.structure",
         "texture_width": 16,
         "texture_height": 16,
         "visible_bounds_width": 1,
@@ -12,12 +12,12 @@
       },
       "bones": [
         {
-          "name": "tm62",
+          "name": "c4",
           "pivot": [0, 0, 0],
           "cubes": [
             {
-              "origin": [-2.56, 0, -2.56],
-              "size": [5.12, 1.63, 5.12],
+              "origin": [-2.64, 0, -4.13],
+              "size": [5.28, 2.81, 8.26],
               "uv": {
                 "north": {"uv": [0, 0], "uv_size": [4, 2]},
                 "east": {"uv": [0, 0], "uv_size": [4, 2]},

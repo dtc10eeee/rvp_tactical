@@ -14,7 +14,7 @@ import org.ywzj.rvp.tactical.data.EquipmentDefinition;
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class EquipmentServerEvents {
 
-    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
 
     private EquipmentServerEvents() {}
 
@@ -32,20 +32,20 @@ public final class EquipmentServerEvents {
                 continue;
             }
             if (RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).isEmpty()) {
-                LOGGER.warn("[rvp_tactical] 原生道具 {} 引用的 RVP 武器不可用: {}",
+                LOGGER.warn("[rvp_gadget] 原生道具 {} 引用的 RVP 武器不可用: {}",
                         definition.id(), definition.rvpWeapon());
             } else {
-                LOGGER.info("[rvp_tactical] 原生道具 {} 已解析 RVP 武器: {}",
+                LOGGER.info("[rvp_gadget] 原生道具 {} 已解析 RVP 武器: {}",
                         definition.id(), definition.rvpWeapon());
             }
             if (definition.structureModel() != null) {
                 boolean present = org.ywzj.vehicle.custom.CommonAssetsManager.structureModelManager()
                         .getStructureModel(definition.structureModel()).isPresent();
                 if (present) {
-                    LOGGER.info("[rvp_tactical] 道具 {} 结构模型已加载: {}",
+                    LOGGER.info("[rvp_gadget] 道具 {} 结构模型已加载: {}",
                             definition.id(), definition.structureModel());
                 } else {
-                    LOGGER.warn("[rvp_tactical] 道具 {} 结构模型缺失: {}",
+                    LOGGER.warn("[rvp_gadget] 道具 {} 结构模型缺失: {}",
                             definition.id(), definition.structureModel());
                 }
             }

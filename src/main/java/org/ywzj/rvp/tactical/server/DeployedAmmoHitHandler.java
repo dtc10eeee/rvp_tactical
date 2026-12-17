@@ -39,7 +39,7 @@ import org.ywzj.vehicle.vehicle.structure.OBB;
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DeployedAmmoHitHandler {
 
-    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
     private static final Set<ResourceLocation> warnedMissingModels = new HashSet<>();
     /** 查找附近飞行弹体的粗查半径，单位格；实际命中只看线段与 OBB 求交。 */
     private static final double QUERY_REACH = 16.0D;
@@ -87,7 +87,7 @@ public final class DeployedAmmoHitHandler {
                     .getStructureModel(definition.structureModel()).orElse(null);
             if (structure == null) {
                 if (warnedMissingModels.add(definition.structureModel())) {
-                    LOGGER.warn("[rvp_tactical] 弹药命中判定找不到结构模型: {}", definition.structureModel());
+                    LOGGER.warn("[rvp_gadget] 弹药命中判定找不到结构模型: {}", definition.structureModel());
                 }
                 continue;
             }

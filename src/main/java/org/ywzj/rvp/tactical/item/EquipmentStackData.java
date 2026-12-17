@@ -8,7 +8,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 物品栈上的道具实例标识，保存在物品栈 NBT 的 {@code rvp_tactical} 子项下。
+ * 物品栈上的道具实例标识，保存在物品栈 NBT 的 {@code rvp_gadget} 子项下。
  *
  * <p>字段：{@code format} 格式号（当前 1）、{@code definition} 定义完整 ID、
  * {@code instance} 服务端发放时分配的实例 UUID、{@code revision} 实例修订号。
@@ -17,7 +17,7 @@ import org.jetbrains.annotations.Nullable;
 public record EquipmentStackData(ResourceLocation definition, @Nullable UUID instance, int revision) {
 
     public static final int FORMAT = 1;
-    public static final String ROOT_TAG = "rvp_tactical";
+    public static final String ROOT_TAG = "rvp_gadget";
     private static final String KEY_FORMAT = "format";
     private static final String KEY_DEFINITION = "definition";
     private static final String KEY_INSTANCE = "instance";
@@ -84,7 +84,7 @@ public record EquipmentStackData(ResourceLocation definition, @Nullable UUID ins
         return read(stack).map(EquipmentStackData::definition);
     }
 
-    /** 覆盖写入物品栈的 {@code rvp_tactical} 子项。 */
+    /** 覆盖写入物品栈的 {@code rvp_gadget} 子项。 */
     public static void write(ItemStack stack, EquipmentStackData data) {
         stack.getOrCreateTag().put(ROOT_TAG, data.write());
     }

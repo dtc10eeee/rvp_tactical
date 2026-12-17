@@ -23,12 +23,12 @@ class EquipmentPackCollectorTest {
     @Test
     void collectsMainAndSubPacks() {
         Map<ResourceLocation, String> manifests = new LinkedHashMap<>();
-        manifests.put(rl("rvp_tactical:tactical/manifest.json"), Doc07SchemaCasesTest.load(1));
-        manifests.put(rl("rvp_tactical_extra:tactical/manifest.json"), Doc07SchemaCasesTest.load(2));
+        manifests.put(rl("rvp_gadget:tactical/manifest.json"), Doc07SchemaCasesTest.load(1));
+        manifests.put(rl("rvp_gadget_extra:tactical/manifest.json"), Doc07SchemaCasesTest.load(2));
         Map<ResourceLocation, String> equipment = new LinkedHashMap<>();
-        equipment.put(rl("rvp_tactical:equipment/beacon.json"), Doc07SchemaCasesTest.load(3));
-        equipment.put(rl("rvp_tactical:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
-        equipment.put(rl("rvp_tactical_extra:equipment/blue_beacon.json"), EXTRA_BEACON);
+        equipment.put(rl("rvp_gadget:equipment/beacon.json"), Doc07SchemaCasesTest.load(3));
+        equipment.put(rl("rvp_gadget:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
+        equipment.put(rl("rvp_gadget_extra:equipment/blue_beacon.json"), EXTRA_BEACON);
 
         EquipmentPackCollector.Result result = EquipmentPackCollector.collect(manifests, equipment);
         assertTrue(result.issues().isEmpty(), () -> result.issues().toString());
@@ -36,17 +36,17 @@ class EquipmentPackCollectorTest {
 
         EquipmentCatalog catalog = EquipmentCatalog.build(1, result.packs(), null);
         assertEquals(3, catalog.definitions().size());
-        assertTrue(catalog.definition(rl("rvp_tactical:beacon")).isPresent());
-        assertTrue(catalog.definition(rl("rvp_tactical:c4")).isPresent());
-        assertTrue(catalog.definition(rl("rvp_tactical_extra:blue_beacon")).isPresent());
+        assertTrue(catalog.definition(rl("rvp_gadget:beacon")).isPresent());
+        assertTrue(catalog.definition(rl("rvp_gadget:c4")).isPresent());
+        assertTrue(catalog.definition(rl("rvp_gadget_extra:blue_beacon")).isPresent());
     }
 
     @Test
     void malformedManifestReportedAndEquipmentKept() {
         Map<ResourceLocation, String> manifests = Map.of(
-                rl("rvp_tactical:tactical/manifest.json"), "{\"schema_version\":1,\"revision\":0,\"requires\":{}}");
+                rl("rvp_gadget:tactical/manifest.json"), "{\"schema_version\":1,\"revision\":0,\"requires\":{}}");
         Map<ResourceLocation, String> equipment = Map.of(
-                rl("rvp_tactical:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
+                rl("rvp_gadget:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
 
         EquipmentPackCollector.Result result = EquipmentPackCollector.collect(manifests, equipment);
         assertEquals(1, result.issues().size());
@@ -62,7 +62,7 @@ class EquipmentPackCollectorTest {
     @Test
     void strayEquipmentWithoutManifestFlaggedByCatalog() {
         Map<ResourceLocation, String> equipment = Map.of(
-                rl("rvp_tactical:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
+                rl("rvp_gadget:equipment/c4.json"), Doc07SchemaCasesTest.load(9));
         EquipmentPackCollector.Result result = EquipmentPackCollector.collect(Map.of(), equipment);
         assertTrue(result.issues().isEmpty());
         EquipmentValidationException e = assertThrows(EquipmentValidationException.class,
@@ -72,8 +72,8 @@ class EquipmentPackCollectorTest {
 
     @Test
     void invalidPathsReported() {
-        Map<ResourceLocation, String> manifests = Map.of(rl("rvp_tactical:other/manifest.json"), "{}");
-        Map<ResourceLocation, String> equipment = Map.of(rl("rvp_tactical:items/c4.json"), "{}");
+        Map<ResourceLocation, String> manifests = Map.of(rl("rvp_gadget:other/manifest.json"), "{}");
+        Map<ResourceLocation, String> equipment = Map.of(rl("rvp_gadget:items/c4.json"), "{}");
         EquipmentPackCollector.Result result = EquipmentPackCollector.collect(manifests, equipment);
         assertEquals(2, result.issues().size());
         assertTrue(result.issues().stream().anyMatch(i -> i.message().contains("非法清单路径")));

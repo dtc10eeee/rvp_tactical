@@ -20,7 +20,7 @@ class EquipmentCatalogTest {
     private static EquipmentCatalog.PackInput main(PackManifest manifest,
                                                    List<EquipmentCatalog.EquipmentFile> equipment,
                                                    List<EquipmentCatalog.DisplayFile> displays) {
-        return new EquipmentCatalog.PackInput("rvp_tactical", manifest, equipment, displays);
+        return new EquipmentCatalog.PackInput("rvp_gadget", manifest, equipment, displays);
     }
 
     private static PackManifest manifest(int revision, Map<String, Integer> requires) {
@@ -39,31 +39,31 @@ class EquipmentCatalogTest {
 
     @Test
     void buildsValidMainAndSubPack() {
-        String c4 = Doc07SchemaCasesTest.load(9).replace("example:payload_a", "rvp_tactical:c4_weapon");
+        String c4 = Doc07SchemaCasesTest.load(9).replace("example:payload_a", "rvp_gadget:c4_weapon");
         EquipmentCatalog.PackInput main = main(
                 manifest(2, Map.of()),
                 List.of(
                         new EquipmentCatalog.EquipmentFile("beacon.json", Doc07SchemaCasesTest.load(3)),
                         new EquipmentCatalog.EquipmentFile("c4.json", c4),
                         new EquipmentCatalog.EquipmentFile("nested/mine.json",
-                                Doc07SchemaCasesTest.load(10).replace("example:payload_b", "rvp_tactical:mine_weapon"))),
+                                Doc07SchemaCasesTest.load(10).replace("example:payload_b", "rvp_gadget:mine_weapon"))),
                 List.of(new EquipmentCatalog.DisplayFile("beacon.json", Doc07SchemaCasesTest.load(4))));
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
-                manifest(1, Map.of("rvp_tactical", 1)),
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
+                manifest(1, Map.of("rvp_gadget", 1)),
                 List.of(new EquipmentCatalog.EquipmentFile("blue_beacon.json", EXTRA_BEACON)),
                 List.of());
 
         EquipmentCatalog catalog = EquipmentCatalog.build(7, List.of(main, sub),
-                id -> id.getNamespace().equals("rvp_tactical"));
+                id -> id.getNamespace().equals("rvp_gadget"));
 
         assertEquals(7, catalog.generation());
         assertEquals(4, catalog.definitions().size());
-        assertTrue(catalog.definition(new ResourceLocation("rvp_tactical:beacon")).isPresent());
-        assertTrue(catalog.definition(new ResourceLocation("rvp_tactical:c4")).isPresent());
-        assertTrue(catalog.definition(new ResourceLocation("rvp_tactical:nested/mine")).isPresent());
-        assertTrue(catalog.definition(new ResourceLocation("rvp_tactical_extra:blue_beacon")).isPresent());
+        assertTrue(catalog.definition(new ResourceLocation("rvp_gadget:beacon")).isPresent());
+        assertTrue(catalog.definition(new ResourceLocation("rvp_gadget:c4")).isPresent());
+        assertTrue(catalog.definition(new ResourceLocation("rvp_gadget:nested/mine")).isPresent());
+        assertTrue(catalog.definition(new ResourceLocation("rvp_gadget_extra:blue_beacon")).isPresent());
         assertEquals(1, catalog.displays().size());
-        assertTrue(catalog.display(new ResourceLocation("rvp_tactical:beacon")).isPresent());
+        assertTrue(catalog.display(new ResourceLocation("rvp_gadget:beacon")).isPresent());
         assertEquals(2, catalog.manifests().size());
         assertFalse(catalog.isEmpty());
     }
@@ -87,30 +87,30 @@ class EquipmentCatalogTest {
         // 有解析器：占位外键不存在则整批拒绝，错误带来源与指针
         EquipmentValidationException e = reject(List.of(main), id -> false);
         assertEquals(1, e.issues().size());
-        assertEquals("data/rvp_tactical/equipment/at_mine.json", e.issues().get(0).origin());
+        assertEquals("data/rvp_gadget/equipment/at_mine.json", e.issues().get(0).origin());
         assertEquals("/rvp_weapon", e.issues().get(0).path());
         assertIssue(e, "引用的 RVP 武器不存在: example:payload_b");
     }
 
     @Test
     void missingMainPackRejected() {
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
-                manifest(1, Map.of("rvp_tactical", 1)),
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
+                manifest(1, Map.of("rvp_gadget", 1)),
                 List.of(new EquipmentCatalog.EquipmentFile("blue_beacon.json", EXTRA_BEACON)), List.of());
-        assertIssue(reject(List.of(sub), null), "缺少必需主包 rvp_tactical");
+        assertIssue(reject(List.of(sub), null), "缺少必需主包 rvp_gadget");
     }
 
     @Test
     void subPackMustRequireMain() {
         EquipmentCatalog.PackInput main = main(manifest(1, Map.of()), List.of(), List.of());
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
                 manifest(1, Map.of()), List.of(), List.of());
-        assertIssue(reject(List.of(main, sub), null), "子包必须声明依赖主包 rvp_tactical");
+        assertIssue(reject(List.of(main, sub), null), "子包必须声明依赖主包 rvp_gadget");
     }
 
     @Test
     void selfDependencyRejected() {
-        EquipmentCatalog.PackInput main = main(manifest(1, Map.of("rvp_tactical", 1)), List.of(), List.of());
+        EquipmentCatalog.PackInput main = main(manifest(1, Map.of("rvp_gadget", 1)), List.of(), List.of());
         assertIssue(reject(List.of(main), null), "包不能依赖自身");
     }
 
@@ -123,16 +123,16 @@ class EquipmentCatalogTest {
     @Test
     void dependencyVersionInsufficientRejected() {
         EquipmentCatalog.PackInput main = main(manifest(1, Map.of()), List.of(), List.of());
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
-                manifest(1, Map.of("rvp_tactical", 3)), List.of(), List.of());
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
+                manifest(1, Map.of("rvp_gadget", 3)), List.of(), List.of());
         assertIssue(reject(List.of(main, sub), null), "依赖版本不足: 要求 >= 3，实际 1");
     }
 
     @Test
     void cycleRejected() {
-        EquipmentCatalog.PackInput main = main(manifest(1, Map.of("rvp_tactical_extra", 1)), List.of(), List.of());
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
-                manifest(1, Map.of("rvp_tactical", 1)), List.of(), List.of());
+        EquipmentCatalog.PackInput main = main(manifest(1, Map.of("rvp_gadget_extra", 1)), List.of(), List.of());
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
+                manifest(1, Map.of("rvp_gadget", 1)), List.of(), List.of());
         assertIssue(reject(List.of(main, sub), null), "循环依赖");
     }
 
@@ -140,7 +140,7 @@ class EquipmentCatalogTest {
     void duplicateNamespaceRejected() {
         EquipmentCatalog.PackInput a = main(manifest(1, Map.of()), List.of(), List.of());
         EquipmentCatalog.PackInput b = main(manifest(1, Map.of()), List.of(), List.of());
-        assertIssue(reject(List.of(a, b), null), "重复的包 namespace: rvp_tactical");
+        assertIssue(reject(List.of(a, b), null), "重复的包 namespace: rvp_gadget");
     }
 
     @Test
@@ -150,13 +150,13 @@ class EquipmentCatalogTest {
                         new EquipmentCatalog.EquipmentFile("c4.json", Doc07SchemaCasesTest.load(9)),
                         new EquipmentCatalog.EquipmentFile("c4.json", Doc07SchemaCasesTest.load(9))),
                 List.of());
-        assertIssue(reject(List.of(main), null), "重复的定义 ID: rvp_tactical:c4");
+        assertIssue(reject(List.of(main), null), "重复的定义 ID: rvp_gadget:c4");
     }
 
     @Test
     void undeclaredNamespaceReferenceRejected() {
         String foreignDisplay = Doc07SchemaCasesTest.load(4)
-                .replace("rvp_tactical:equipment/beacon", "rvp_other:equipment/beacon");
+                .replace("rvp_gadget:equipment/beacon", "rvp_other:equipment/beacon");
         EquipmentCatalog.PackInput main = main(manifest(1, Map.of()),
                 List.of(),
                 List.of(new EquipmentCatalog.DisplayFile("beacon.json", foreignDisplay)));
@@ -168,12 +168,12 @@ class EquipmentCatalogTest {
         EquipmentCatalog.PackInput validMain = main(manifest(1, Map.of()),
                 List.of(new EquipmentCatalog.EquipmentFile("beacon.json", Doc07SchemaCasesTest.load(3))),
                 List.of());
-        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_tactical_extra",
-                manifest(1, Map.of("rvp_tactical", 1)),
+        EquipmentCatalog.PackInput sub = new EquipmentCatalog.PackInput("rvp_gadget_extra",
+                manifest(1, Map.of("rvp_gadget", 1)),
                 List.of(),
                 List.of(new EquipmentCatalog.DisplayFile("beacon.json", Doc07SchemaCasesTest.load(4))));
         EquipmentCatalog catalog = EquipmentCatalog.build(1, List.of(validMain, sub), null);
-        assertTrue(catalog.display(new ResourceLocation("rvp_tactical_extra:beacon")).isPresent());
+        assertTrue(catalog.display(new ResourceLocation("rvp_gadget_extra:beacon")).isPresent());
     }
 
     @Test
@@ -198,7 +198,7 @@ class EquipmentCatalogTest {
                 List.of());
         EquipmentValidationException e = reject(List.of(main), null);
         assertEquals(2, e.issues().size());
-        assertIssue(e, "data/rvp_tactical/equipment/c4.json /throw/speed_blocks_per_tick");
-        assertIssue(e, "data/rvp_tactical/equipment/at_mine.json /kind");
+        assertIssue(e, "data/rvp_gadget/equipment/c4.json /throw/speed_blocks_per_tick");
+        assertIssue(e, "data/rvp_gadget/equipment/at_mine.json /kind");
     }
 }

@@ -3,7 +3,7 @@ package org.ywzj.rvp.tactical.data;
 /**
  * 一条校验错误：来源文件、JSON Pointer 与原因。
  *
- * @param origin  文件来源（例如 {@code data/rvp_tactical/equipment/c4.json}），可为空
+ * @param origin  文件来源（例如 {@code data/rvp_gadget/equipment/c4.json}），可为空
  * @param path    JSON Pointer，例如 {@code /components/0/on_ticks}；根节点为空串
  * @param message 原因
  */

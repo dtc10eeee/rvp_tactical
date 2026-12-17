@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "placeable",
+  "cooldown_ticks": 10,
+  "structure_model": "rvp_gadget:equipment/at_mine",
+  "rvp_weapon": "rvp_gadget:at_mine"
+}

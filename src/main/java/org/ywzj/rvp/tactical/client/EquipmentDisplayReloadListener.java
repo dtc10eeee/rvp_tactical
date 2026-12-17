@@ -32,7 +32,7 @@ public final class EquipmentDisplayReloadListener
         extends SimplePreparableReloadListener<EquipmentDisplayReloadListener.Prepared> {
 
     public static final EquipmentDisplayReloadListener INSTANCE = new EquipmentDisplayReloadListener();
-    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
     private static final int MAX_FILE_BYTES = 512 * 1024;
     private static final String DISPLAY_PREFIX = "display/equipment/";
     private static final String MODEL_PREFIX = "models/bedrock/";
@@ -55,7 +55,7 @@ public final class EquipmentDisplayReloadListener
             String origin = "assets/" + key.getNamespace() + "/" + path;
             if (!path.startsWith(DISPLAY_PREFIX) || !path.endsWith(".json")
                     || path.length() <= DISPLAY_PREFIX.length() + ".json".length()) {
-                LOGGER.warn("[rvp_tactical] 忽略非法显示路径: {}", origin);
+                LOGGER.warn("[rvp_gadget] 忽略非法显示路径: {}", origin);
                 failed = true;
                 continue;
             }
@@ -64,17 +64,17 @@ public final class EquipmentDisplayReloadListener
             try (InputStream in = entry.getValue().open()) {
                 byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
                 if (bytes.length > MAX_FILE_BYTES) {
-                    LOGGER.error("[rvp_tactical] 显示定义超过大小上限 {} 字节: {}", MAX_FILE_BYTES, origin);
+                    LOGGER.error("[rvp_gadget] 显示定义超过大小上限 {} 字节: {}", MAX_FILE_BYTES, origin);
                     failed = true;
                     continue;
                 }
                 EquipmentDisplay display = DisplayCodec.decode(origin, new String(bytes, StandardCharsets.UTF_8));
                 if (result.put(id, display) != null) {
-                    LOGGER.error("[rvp_tactical] 重复的显示定义 ID: {} ({})", id, origin);
+                    LOGGER.error("[rvp_gadget] 重复的显示定义 ID: {} ({})", id, origin);
                     failed = true;
                 }
             } catch (IOException | EquipmentValidationException e) {
-                LOGGER.error("[rvp_tactical] 显示定义解析失败 {}: {}", origin, e.getMessage());
+                LOGGER.error("[rvp_gadget] 显示定义解析失败 {}: {}", origin, e.getMessage());
                 failed = true;
             }
         }
@@ -89,23 +89,23 @@ public final class EquipmentDisplayReloadListener
                     MODEL_PREFIX + modelId.getPath() + ".json");
             Resource resource = manager.getResource(resourceId).orElse(null);
             if (resource == null) {
-                LOGGER.error("[rvp_tactical] 找不到道具模型文件: {}", resourceId);
+                LOGGER.error("[rvp_gadget] 找不到道具模型文件: {}", resourceId);
                 continue;
             }
             try (InputStream in = resource.open()) {
                 byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
                 if (bytes.length > MAX_FILE_BYTES) {
-                    LOGGER.error("[rvp_tactical] 模型文件超过大小上限 {} 字节: {}", MAX_FILE_BYTES, resourceId);
+                    LOGGER.error("[rvp_gadget] 模型文件超过大小上限 {} 字节: {}", MAX_FILE_BYTES, resourceId);
                     continue;
                 }
                 BedrockModelPOJO pojo = GsonUtil.GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), BedrockModelPOJO.class);
                 if (pojo == null) {
-                    LOGGER.error("[rvp_tactical] 道具模型解析为空: {}", resourceId);
+                    LOGGER.error("[rvp_gadget] 道具模型解析为空: {}", resourceId);
                     continue;
                 }
                 models.put(modelId, pojo);
             } catch (IOException | RuntimeException e) {
-                LOGGER.error("[rvp_tactical] 道具模型解析失败 {}: {}", resourceId, e.getMessage());
+                LOGGER.error("[rvp_gadget] 道具模型解析失败 {}: {}", resourceId, e.getMessage());
             }
         }
         return new Prepared(result, models, failed);
@@ -114,7 +114,7 @@ public final class EquipmentDisplayReloadListener
     @Override
     protected void apply(Prepared prepared, ResourceManager manager, ProfilerFiller profiler) {
         if (prepared.failed()) {
-            LOGGER.error("[rvp_tactical] 客户端显示定义存在错误，保留上一代（{} 条）", EquipmentClientDisplays.all().size());
+            LOGGER.error("[rvp_gadget] 客户端显示定义存在错误，保留上一代（{} 条）", EquipmentClientDisplays.all().size());
             return;
         }
         Map<ResourceLocation, VehicleBedrockModel> baked = new LinkedHashMap<>();
@@ -123,11 +123,11 @@ public final class EquipmentDisplayReloadListener
                 baked.put(entry.getKey(),
                         RVP_VehicleModelFactory.createVehicleModel(entry.getValue(), java.util.List.of(), RVP_BedrockBackend.RVP));
             } catch (RuntimeException e) {
-                LOGGER.error("[rvp_tactical] 道具模型烘焙失败 {}: {}", entry.getKey(), e.toString());
+                LOGGER.error("[rvp_gadget] 道具模型烘焙失败 {}: {}", entry.getKey(), e.toString());
             }
         }
         EquipmentClientDisplays.publish(prepared.displays(), baked);
-        LOGGER.info("[rvp_tactical] 客户端显示定义已加载：{} 条，3D 模型 {} 个",
+        LOGGER.info("[rvp_gadget] 客户端显示定义已加载：{} 条，3D 模型 {} 个",
                 prepared.displays().size(), baked.size());
     }
 }

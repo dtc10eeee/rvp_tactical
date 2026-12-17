@@ -14,7 +14,7 @@ import net.minecraftforge.resource.PathPackResources;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 
 /**
- * 外部内容包发现：游戏目录下的 {@code rvp_tactical/} 文件夹（含 {@code data/}、{@code assets/}、{@code pack.mcmeta}）
+ * 外部内容包发现：游戏目录下的 {@code rvp_gadget/} 文件夹（含 {@code data/}、{@code assets/}、{@code pack.mcmeta}）
  * 会作为普通资源包/数据包以最高优先级加载，与 ywzj 载具包同样是数据驱动的可编辑目录；
  * 但与载具包不同，它走原版资源栈（不经 {@code limitless_vehicle} 的载具包扫描），
  * 可覆盖模组内置的默认内容或追加新的 equipment / weapons / display / 模型与贴图。
@@ -23,7 +23,7 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 public final class EquipmentPackFinder {
 
     /** 游戏目录下的外部内容包文件夹名。 */
-    public static final String EXTERNAL_PACK_DIR = "rvp_tactical";
+    public static final String EXTERNAL_PACK_DIR = "rvp_gadget";
 
     private EquipmentPackFinder() {}
 
@@ -33,7 +33,7 @@ public final class EquipmentPackFinder {
         if (!Files.isDirectory(root.resolve("data")) && !Files.isDirectory(root.resolve("assets"))) {
             return;
         }
-        String packId = "rvp_tactical_pack_" + event.getPackType().name().toLowerCase(Locale.ROOT);
+        String packId = "rvp_gadget_pack_" + event.getPackType().name().toLowerCase(Locale.ROOT);
         event.addRepositorySource(consumer -> consumer.accept(Pack.readMetaAndCreate(
                 packId,
                 Component.literal("RVP Tactical Equipment Pack"),

@@ -27,7 +27,7 @@ import org.ywzj.rvp.tactical.item.EquipmentStackData;
 public final class EquipmentService {
 
     public static final EquipmentService INSTANCE = new EquipmentService();
-    private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
     /** 投掷起点从眼部沿视线前移的距离，单位格。 */
     private static final double THROW_ORIGIN_OFFSET = 0.4D;
     /** 放置选取方块面的服务端最大距离，单位格。 */
@@ -111,7 +111,7 @@ public final class EquipmentService {
         } else {
             HitResult hit = player.pick(PLACE_REACH, 1.0F, false);
             if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
-                return fail(player, Failure.NO_BLOCK_TARGET, "message.rvp_tactical.no_block_target");
+                return fail(player, Failure.NO_BLOCK_TARGET, "message.rvp_gadget.no_block_target");
             }
             Vec3i normal = blockHit.getDirection().getNormal();
             Vec3 position = blockHit.getLocation()
@@ -144,7 +144,7 @@ public final class EquipmentService {
         }
         var deployment = ready.weapon().data().getDeploymentData();
         if (deployment == null || !deployment.isEnabled() || !deployment.isStickToVehicle()) {
-            return fail(player, Failure.VEHICLE_PLACE_UNSUPPORTED, "message.rvp_tactical.vehicle_place_unsupported");
+            return fail(player, Failure.VEHICLE_PLACE_UNSUPPORTED, "message.rvp_gadget.vehicle_place_unsupported");
         }
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F).normalize();
@@ -168,15 +168,15 @@ public final class EquipmentService {
     private Preparation prepare(ServerPlayer player, ItemStack stack) {
         EquipmentStackData stackData = EquipmentStackData.read(stack).orElse(null);
         if (stackData == null) {
-            return Preparation.fail(fail(player, Failure.INVALID_STACK, "message.rvp_tactical.invalid_stack"));
+            return Preparation.fail(fail(player, Failure.INVALID_STACK, "message.rvp_gadget.invalid_stack"));
         }
         EquipmentCatalog catalog = ServerEquipmentCatalog.current();
         if (catalog.generation() <= 0) {
-            return Preparation.fail(fail(player, Failure.NOT_READY, "message.rvp_tactical.not_ready"));
+            return Preparation.fail(fail(player, Failure.NOT_READY, "message.rvp_gadget.not_ready"));
         }
         EquipmentDefinition definition = catalog.definition(stackData.definition()).orElse(null);
         if (definition == null) {
-            return Preparation.fail(fail(player, Failure.UNKNOWN_DEFINITION, "message.rvp_tactical.unknown_definition"));
+            return Preparation.fail(fail(player, Failure.UNKNOWN_DEFINITION, "message.rvp_gadget.unknown_definition"));
         }
         if (!(player.level() instanceof ServerLevel level)) {
             return Preparation.fail(UseResult.failed(Failure.NOT_READY));
@@ -184,17 +184,17 @@ public final class EquipmentService {
         long gameTime = level.getGameTime();
         if (!cooldown.ready(player.getUUID(), definition.id(), gameTime)) {
             long remaining = cooldown.remaining(player.getUUID(), definition.id(), gameTime);
-            player.displayClientMessage(Component.translatable("message.rvp_tactical.cooldown",
+            player.displayClientMessage(Component.translatable("message.rvp_gadget.cooldown",
                     (remaining + 19L) / 20L), true);
             return Preparation.fail(new UseResult(false, null, Failure.COOLDOWN, (int) remaining));
         }
         if (!definition.isNative()) {
-            return Preparation.fail(fail(player, Failure.NOT_SUPPORTED, "message.rvp_tactical.not_supported"));
+            return Preparation.fail(fail(player, Failure.NOT_SUPPORTED, "message.rvp_gadget.not_supported"));
         }
         RVPEquipmentAdapter.ResolvedWeapon weapon =
                 RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).orElse(null);
         if (weapon == null) {
-            return Preparation.fail(fail(player, Failure.UNSUPPORTED_WEAPON, "message.rvp_tactical.unsupported_weapon"));
+            return Preparation.fail(fail(player, Failure.UNSUPPORTED_WEAPON, "message.rvp_gadget.unsupported_weapon"));
         }
         return Preparation.ok(new Ready(level, gameTime, definition, weapon, stackData));
     }
@@ -203,9 +203,9 @@ public final class EquipmentService {
     private UseResult complete(ServerPlayer player, ItemStack stack, Ready ready,
                                RVPEquipmentAdapter.SpawnOutcome outcome) {
         if (!outcome.spawned()) {
-            LOGGER.warn("[rvp_tactical] 投放失败：玩家={} 定义={} 状态={}",
+            LOGGER.warn("[rvp_gadget] 投放失败：玩家={} 定义={} 状态={}",
                     player.getUUID(), ready.definition().id(), outcome.status());
-            return fail(player, Failure.SPAWN_FAILED, "message.rvp_tactical.spawn_failed");
+            return fail(player, Failure.SPAWN_FAILED, "message.rvp_gadget.spawn_failed");
         }
         EquipmentStackData stackData = ready.stackData();
         if (stackData.isPreview()) {
@@ -220,7 +220,7 @@ public final class EquipmentService {
         cooldown.prune(ready.gameTime());
         ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(), ready.definition().id(),
                 stackData.instance(), outcome.entityId(), ready.level().dimension().location(), ready.gameTime()));
-        player.displayClientMessage(Component.translatable("message.rvp_tactical.deployed"), true);
+        player.displayClientMessage(Component.translatable("message.rvp_gadget.deployed"), true);
         return UseResult.ok(outcome.entityId());
     }
 
@@ -250,11 +250,11 @@ public final class EquipmentService {
             boolean detonated = RVPEquipmentAdapter.detonate(level, link.entityId());
             ledger.unlink(player.getUUID(), link.entityId());
             if (detonated) {
-                player.displayClientMessage(Component.translatable("message.rvp_tactical.remote_detonated"), true);
+                player.displayClientMessage(Component.translatable("message.rvp_gadget.remote_detonated"), true);
                 return true;
             }
         }
-        player.displayClientMessage(Component.translatable("message.rvp_tactical.no_remote_target"), true);
+        player.displayClientMessage(Component.translatable("message.rvp_gadget.no_remote_target"), true);
         return false;
     }
 

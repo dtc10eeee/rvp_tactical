@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class EquipmentCatalog {
 
-    public static final String MAIN_NAMESPACE = "rvp_tactical";
+    public static final String MAIN_NAMESPACE = "rvp_gadget";
     private static final String VANILLA_NAMESPACE = "minecraft";
     private static final Pattern NAMESPACE = Pattern.compile("^[a-z0-9_.-]{1,64}$");
     private static final Pattern RELATIVE_JSON = Pattern.compile("^[a-z0-9_.-]+(/[a-z0-9_.-]+)*[.]json$");

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 class EquipmentStackDataTest {
 
-    private static final ResourceLocation C4 = new ResourceLocation("rvp_tactical:c4");
+    private static final ResourceLocation C4 = new ResourceLocation("rvp_gadget:c4");
 
     @Test
     void previewRoundTrip() {
@@ -26,7 +26,7 @@ class EquipmentStackDataTest {
     @Test
     void instanceRoundTrip() {
         UUID uuid = UUID.randomUUID();
-        EquipmentStackData data = new EquipmentStackData(new ResourceLocation("rvp_tactical:equipment/sub/c4"), uuid, 3);
+        EquipmentStackData data = new EquipmentStackData(new ResourceLocation("rvp_gadget:equipment/sub/c4"), uuid, 3);
         assertFalse(data.isPreview());
         assertEquals(Optional.of(data), EquipmentStackData.read(data.write()));
     }

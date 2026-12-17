@@ -8,7 +8,7 @@ import org.ywzj.rvp.tactical.registry.EquipmentRegistries;
 @Mod(TacticalEquipmentMod.MOD_ID)
 public final class TacticalEquipmentMod {
 
-    public static final String MOD_ID = "rvp_tactical";
+    public static final String MOD_ID = "rvp_gadget";
 
     public TacticalEquipmentMod(FMLJavaModLoadingContext context) {
         IEventBus modBus = context.getModEventBus();

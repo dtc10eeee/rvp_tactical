@@ -91,9 +91,9 @@ tasks.named('processResources', ProcessResources).configure {
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
-    // 内容包单一来源为工程根 rvp_tactical/（data/ 与 assets/），随 jar 发布为内置默认资源；
-    // 运行时游戏目录下的同名 rvp_tactical/ 文件夹会作为高优先级外部包叠加（可覆盖/扩展）。
-    from('rvp_tactical') {
+    // 内容包单一来源为工程根 rvp_gadget/（data/ 与 assets/），随 jar 发布为内置默认资源；
+    // 运行时游戏目录下的同名 rvp_gadget/ 文件夹会作为高优先级外部包叠加（可覆盖/扩展）。
+    from('rvp_gadget') {
         include 'data/**'
         include 'assets/**'
     }

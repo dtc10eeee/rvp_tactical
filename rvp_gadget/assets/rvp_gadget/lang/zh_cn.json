@@ -1,0 +1,19 @@
+{
+  "tab.rvp_gadget.tactical": "RVP 战术道具",
+  "item.rvp_gadget.equipment": "战术道具",
+  "item.rvp_gadget.c4_remote": "C4 遥控器",
+  "equipment.rvp_gadget.c4": "C4 炸药",
+  "equipment.rvp_gadget.at_mine": "TM-62 反坦克地雷",
+  "message.rvp_gadget.remote_detonated": "已引爆",
+  "message.rvp_gadget.no_remote_target": "没有可引爆的 C4",
+  "message.rvp_gadget.not_ready": "道具目录尚未就绪",
+  "message.rvp_gadget.invalid_stack": "物品缺少有效实例",
+  "message.rvp_gadget.unknown_definition": "找不到对应的道具定义",
+  "message.rvp_gadget.cooldown": "冷却中，还需 %s 秒",
+  "message.rvp_gadget.unsupported_weapon": "引用的 RVP 武器不可用",
+  "message.rvp_gadget.no_block_target": "请对准方块使用",
+  "message.rvp_gadget.spawn_failed": "投放失败",
+  "message.rvp_gadget.vehicle_place_unsupported": "该道具不能放置在载具上",
+  "message.rvp_gadget.deployed": "已投放",
+  "message.rvp_gadget.not_supported": "该道具暂不支持使用"
+}

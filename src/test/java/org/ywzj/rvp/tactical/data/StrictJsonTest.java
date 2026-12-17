@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 /** 严格 JSON 解析与 schema 之外的业务校验。 */
 class StrictJsonTest {
 
-    private static final ResourceLocation ID = new ResourceLocation("rvp_tactical:c4");
+    private static final ResourceLocation ID = new ResourceLocation("rvp_gadget:c4");
     private static final String C4 = "{\"schema_version\":1,\"kind\":\"throwable\",\"cooldown_ticks\":10,"
             + "\"throw\":{\"speed_blocks_per_tick\":1,\"inherit_motion\":false},\"rvp_weapon\":\"example:payload_a\"}";
 
@@ -111,8 +111,8 @@ class StrictJsonTest {
 
     @Test
     void managedComponentRulesEnforced() {
-        ResourceLocation beaconId = new ResourceLocation("rvp_tactical:beacon");
-        ResourceLocation markerId = new ResourceLocation("rvp_tactical:signal_marker");
+        ResourceLocation beaconId = new ResourceLocation("rvp_gadget:beacon");
+        ResourceLocation markerId = new ResourceLocation("rvp_gadget:signal_marker");
 
         // 两个 pulse 不允许
         String twoPulses = "{\"schema_version\":1,\"kind\":\"placeable\",\"cooldown_ticks\":10,\"lifetime_ticks\":1200,"
