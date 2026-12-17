@@ -21,7 +21,7 @@
     ],
     "default_mode": "top",
     "magazine_size": 1,
-    "reload_ticks": 72,
+    "reload_ticks": 120,
     "fire_interval_ticks": 10,
     "prepare_ticks": 4,
     "ammo_item": "rvp_gadget:ammo_javelin",
@@ -66,7 +66,7 @@
         "scope_ready": 0.3864,
         "launch": 0.05,
         "reload_insert": 1.7444,
-        "reload_complete": 3.56
+        "reload_complete": 6.0
       }
     },
     "ui": {

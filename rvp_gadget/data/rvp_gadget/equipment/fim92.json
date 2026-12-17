@@ -13,7 +13,7 @@
     ],
     "default_mode": "ir",
     "magazine_size": 1,
-    "reload_ticks": 62,
+    "reload_ticks": 120,
     "fire_interval_ticks": 10,
     "prepare_ticks": 4,
     "ammo_item": "rvp_gadget:ammo_fim92",
@@ -57,7 +57,7 @@
         "scope_ready": 0.3528,
         "launch": 0.05,
         "reload_insert": 1.5092,
-        "reload_complete": 3.08
+        "reload_complete": 6.0
       }
     },
     "ui": {

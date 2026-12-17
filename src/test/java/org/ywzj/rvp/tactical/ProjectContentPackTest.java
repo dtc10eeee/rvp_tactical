@@ -185,6 +185,14 @@ class ProjectContentPackTest {
         assertEquals("top", javelin.launcher().mode("top").scopeIcon());
         assertEquals("direct", javelin.launcher().mode("direct").scopeIcon());
         assertEquals(40.0D, javelin.launcher().mode("direct").minRange());
+        assertEquals(120, fim92.launcher().reloadTicks());
+        assertEquals(120, javelin.launcher().reloadTicks());
+        assertEquals(20, json("data/rvp_gadget/weapons/fim92_missile.json")
+                .getAsJsonObject("guidance_data").get("seeker_lock_dwell_tick").getAsInt());
+        assertEquals(40, json("data/rvp_gadget/weapons/javelin_top.json")
+                .getAsJsonObject("guidance_data").get("seeker_lock_dwell_tick").getAsInt());
+        assertEquals(40, json("data/rvp_gadget/weapons/javelin_direct.json")
+                .getAsJsonObject("guidance_data").get("seeker_lock_dwell_tick").getAsInt());
         assertTrue(read("data/rvp_gadget/equipment/javelin.json").contains("\"clips\""));
         // 往返编码保持发射器配置
         var encoded = org.ywzj.rvp.tactical.data.EquipmentCodec.encode(javelin);
