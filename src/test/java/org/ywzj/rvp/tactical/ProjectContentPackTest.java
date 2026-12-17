@@ -176,14 +176,14 @@ class ProjectContentPackTest {
         assertEquals("rvp_gadget:ammo_javelin", javelin.launcher().ammoItem().toString());
         assertTrue(javelin.launcher().thermalAvailable());
         assertTrue(javelin.launcher().ui().lock().brackets() != null);
-        assertTrue(fim92.launcher().ui().lock().bar() != null);
-        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_MCHR_CLU,
+        assertTrue(fim92.launcher().ui().lock().seeker() != null);
+        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_CLU,
                 javelin.launcher().ui().scope().layout());
-        assertTrue(javelin.launcher().ui().scope().overlayTexture() != null);
-        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_MCHR_SEEKER,
+        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_SEEKER,
                 fim92.launcher().ui().scope().layout());
-        assertEquals("top", javelin.launcher().mode("top").scopeIcon());
-        assertEquals("direct", javelin.launcher().mode("direct").scopeIcon());
+        assertEquals(512.0D, javelin.launcher().ui().contacts().range());
+        assertEquals(15.0D, fim92.launcher().ui().lock().seeker().maxRadius());
+        assertEquals(8.0D, fim92.launcher().ui().lock().seeker().progressRadius());
         assertEquals(40.0D, javelin.launcher().mode("direct").minRange());
         assertEquals(120, fim92.launcher().reloadTicks());
         assertEquals(120, javelin.launcher().reloadTicks());
@@ -202,8 +202,8 @@ class ProjectContentPackTest {
         assertEquals(javelin.launcher().ui().scope().layout(), decoded.launcher().ui().scope().layout());
         assertEquals(javelin.launcher().ui().scope().dayTexture(),
                 decoded.launcher().ui().scope().dayTexture());
-        assertEquals(javelin.launcher().ui().scope().overlayTexture(),
-                decoded.launcher().ui().scope().overlayTexture());
+        assertEquals(javelin.launcher().ui().contacts().range(),
+                decoded.launcher().ui().contacts().range());
         assertEquals(javelin.launcher().mode("direct").minRange(),
                 decoded.launcher().mode("direct").minRange());
         // 武器与资源引用
@@ -231,7 +231,6 @@ class ProjectContentPackTest {
                 "assets/rvp_gadget/textures/item/javelin_missile.png",
                 "assets/rvp_gadget/textures/gui/launcher/fim92_scope.png",
                 "assets/rvp_gadget/textures/gui/launcher/javelin_scope.png",
-                "assets/rvp_gadget/textures/gui/launcher/javelin_scope_overlay.png",
                 "assets/rvp_gadget/models/item/ammo_fim92.json",
                 "assets/rvp_gadget/models/item/ammo_javelin.json",
                 "assets/rvp_gadget/sounds.json")) {

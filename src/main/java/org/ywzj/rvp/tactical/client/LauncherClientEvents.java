@@ -1,12 +1,19 @@
 package org.ywzj.rvp.tactical.client;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -14,14 +21,25 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.ywzj.rvp.client.state.RVP_ClientIff;
+import org.ywzj.rvp.client.state.RVP_ClientProjectileRenderInterpolator;
+import org.ywzj.rvp.iff.api.RVP_EnumIffRelation;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 import org.ywzj.rvp.tactical.compat.LauncherSeeker;
 import org.ywzj.rvp.tactical.data.LauncherSpec;
+import org.ywzj.vehicle.client.shader.ThermalHandler;
+import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 
-/** 发射器客户端杂项事件：tick 驱动状态机、开镜 FOV 缩放、锁定目标与包围盒屏幕投影、热成像同步、登出清理。 */
+/** 发射器客户端杂项事件：tick 状态机、开镜 FOV、锁定/目标标记投影、热成像同步与自身过滤、登出清理。 */
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class LauncherClientEvents {
+
+    private record ContactCandidate(Entity entity, boolean friendly) {}
+
+    private static long contactScanTime = Long.MIN_VALUE;
+    private static double contactScanRange = -1.0D;
+    private static List<ContactCandidate> contactCandidates = List.of();
 
     private LauncherClientEvents() {}
 
@@ -47,6 +65,18 @@ public final class LauncherClientEvents {
         }
     }
 
+    /**
+     * 热成像重绘会再次渲染场景内所有实体（LV ThermalHandler 不跳过本地玩家），
+     * 导致第一人称热像画面出现史蒂夫头像/身体；这里在渲染本地玩家实体前取消。
+     */
+    @SubscribeEvent
+    public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player != null && event.getEntity() == mc.player && ThermalHandler.isActive()) {
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
@@ -56,40 +86,113 @@ public final class LauncherClientEvents {
         LauncherClientState.syncThermal();
         if (!LauncherClientState.isScopeActive()) {
             LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
-            return;
-        }
-        LauncherSeeker.Result result = LauncherClientState.lockResult();
-        if (result.target() == null) {
-            LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
+            LauncherClientState.setContacts(List.of());
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null || mc.level == null) {
+        LauncherSpec spec = LauncherClientState.currentSpec();
+        if (player == null || mc.level == null || spec == null) {
+            LauncherClientState.setContacts(List.of());
             return;
         }
-        Entity target = result.target();
         Vec3 cameraPos = event.getCamera().getPosition();
         Matrix4f viewProjection = new Matrix4f(event.getProjectionMatrix())
                 .mul(event.getPoseStack().last().pose());
         double guiWidth = mc.getWindow().getGuiScaledWidth();
         double guiHeight = mc.getWindow().getGuiScaledHeight();
-        Vec3 center = LauncherSeeker.aimPoint(target);
-        double[] centerScreen = project(viewProjection, cameraPos, center, guiWidth, guiHeight, 1.02F);
-        if (centerScreen == null) {
+
+        Entity target = LauncherClientState.lockResult().target();
+        if (target == null) {
             LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
-            return;
-        }
-        // MCHR 用目标实体位置与 (x+w, y+h, z+w) 两个投影点求屏幕半宽/半高，锁定框据此收紧。
-        double w = Math.max(target.getBbWidth(), target.getBbHeight());
-        double h = target.getBbHeight();
-        Vec3 boxPoint = center.add(w, h, w);
-        double[] boxScreen = project(viewProjection, cameraPos, boxPoint, guiWidth, guiHeight, 4.0F);
-        if (boxScreen != null) {
-            LauncherClientState.setLockScreen(centerScreen[0], centerScreen[1], boxScreen[0], boxScreen[1], true, true);
         } else {
-            LauncherClientState.setLockScreen(centerScreen[0], centerScreen[1], 0.0D, 0.0D, true, false);
+            Vec3 center = LauncherSeeker.aimPoint(target);
+            double[] centerScreen = project(viewProjection, cameraPos, center, guiWidth, guiHeight, 1.02F);
+            if (centerScreen == null) {
+                LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
+            } else {
+                // 用目标实体位置与 (x+w, y+h, z+w) 两个投影点求屏幕半宽/半高，锁定框据此收紧。
+                double w = Math.max(target.getBbWidth(), target.getBbHeight());
+                double h = target.getBbHeight();
+                Vec3 boxPoint = center.add(w, h, w);
+                double[] boxScreen = project(viewProjection, cameraPos, boxPoint, guiWidth, guiHeight, 4.0F);
+                if (boxScreen != null) {
+                    LauncherClientState.setLockScreen(centerScreen[0], centerScreen[1],
+                            boxScreen[0], boxScreen[1], true, true);
+                } else {
+                    LauncherClientState.setLockScreen(centerScreen[0], centerScreen[1],
+                            0.0D, 0.0D, true, false);
+                }
+            }
         }
+        LauncherClientState.setContacts(collectContacts(mc, player, spec, cameraPos, viewProjection,
+                guiWidth, guiHeight, event.getPartialTick()));
+    }
+
+    /** 开镜视场（屏幕内）的友军/敌军目标投影：IFF 关系来自 RVP_ClientIff，位置用 RVP 逐帧渲染中心插值。 */
+    private static List<LauncherClientState.ContactMarker> collectContacts(Minecraft mc, LocalPlayer player,
+                                                                           LauncherSpec spec, Vec3 cameraPos,
+                                                                           Matrix4f viewProjection,
+                                                                           double guiWidth, double guiHeight,
+                                                                           float partialTick) {
+        double range = spec.ui() == null || spec.ui().contacts() == null ? 0.0D : spec.ui().contacts().range();
+        if (range <= 0.0D || mc.level == null) {
+            contactCandidates = List.of();
+            contactScanTime = Long.MIN_VALUE;
+            return List.of();
+        }
+        long gameTime = mc.level.getGameTime();
+        if (gameTime < contactScanTime || gameTime - contactScanTime >= 4L
+                || contactScanRange != range) {
+            contactCandidates = scanContactCandidates(mc, player, range);
+            contactScanTime = gameTime;
+            contactScanRange = range;
+        }
+        List<LauncherClientState.ContactMarker> markers = new ArrayList<>();
+        for (ContactCandidate candidate : contactCandidates) {
+            Entity root = candidate.entity();
+            if (root.level() != mc.level || !root.isAlive() || root.distanceToSqr(player) > range * range) {
+                continue;
+            }
+            Vec3 center;
+            try {
+                center = RVP_ClientProjectileRenderInterpolator.resolveRenderCenter(root, partialTick);
+            } catch (RuntimeException e) {
+                center = LauncherSeeker.aimPoint(root);
+            }
+            double[] screen = project(viewProjection, cameraPos, center, guiWidth, guiHeight, 1.0F);
+            if (screen == null) {
+                continue;
+            }
+            markers.add(new LauncherClientState.ContactMarker(screen[0], screen[1], candidate.friendly()));
+        }
+        return markers;
+    }
+
+    /** 每 5 刻左右扫描一次范围内的友军/敌军候选（IFF 来自 RVP_ClientIff），逐帧只做投影与距离过滤。 */
+    private static List<ContactCandidate> scanContactCandidates(Minecraft mc, LocalPlayer player, double range) {
+        List<ContactCandidate> candidates = new ArrayList<>();
+        if (mc.level == null) {
+            return candidates;
+        }
+        Set<Integer> seen = new HashSet<>();
+        AABB area = player.getBoundingBox().inflate(range);
+        for (Entity entity : mc.level.getEntities(player, area, Entity::isAlive)) {
+            Entity root = LauncherSeeker.root(entity);
+            if (root == player || !seen.add(root.getId())) {
+                continue;
+            }
+            if (!(root instanceof LivingEntity) && !(root instanceof AbstractVehicle)) {
+                continue;
+            }
+            RVP_EnumIffRelation relation = RVP_ClientIff.relation(root);
+            boolean friendly = relation == RVP_EnumIffRelation.FRIENDLY || relation == RVP_EnumIffRelation.OWN;
+            boolean hostile = relation == RVP_EnumIffRelation.HOSTILE;
+            if (friendly || hostile) {
+                candidates.add(new ContactCandidate(root, friendly));
+            }
+        }
+        return candidates;
     }
 
     private static double[] project(Matrix4f viewProjection, Vec3 cameraPos, Vec3 world,
@@ -112,5 +215,8 @@ public final class LauncherClientEvents {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         LauncherClientState.reset();
+        contactCandidates = List.of();
+        contactScanTime = Long.MIN_VALUE;
+        contactScanRange = -1.0D;
     }
 }

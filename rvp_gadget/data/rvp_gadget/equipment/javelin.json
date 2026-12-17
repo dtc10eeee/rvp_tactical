@@ -8,14 +8,12 @@
       {
         "id": "top",
         "name_key": "equipment.rvp_gadget.javelin.mode.top",
-        "rvp_weapon": "rvp_gadget:javelin_top",
-        "scope_icon": "top"
+        "rvp_weapon": "rvp_gadget:javelin_top"
       },
       {
         "id": "direct",
         "name_key": "equipment.rvp_gadget.javelin.mode.direct",
         "rvp_weapon": "rvp_gadget:javelin_direct",
-        "scope_icon": "direct",
         "min_range": 40.0
       }
     ],
@@ -71,38 +69,25 @@
     },
     "ui": {
       "scope": {
-        "layout": "mchr_clu",
-        "day": "rvp_gadget:textures/gui/launcher/javelin_scope.png",
-        "overlay": "rvp_gadget:textures/gui/launcher/javelin_scope_overlay.png"
+        "layout": "clu",
+        "day": "rvp_gadget:textures/gui/launcher/javelin_scope.png"
+      },
+      "contacts": {
+        "range": 512.0
       },
       "lock": {
         "brackets": {
-          "min_half_w": 25,
-          "min_half_h": 15,
-          "max_half_w": 70,
-          "max_half_h": 70,
-          "corner_w": 10,
-          "corner_h": 6,
-          "line_width": 1,
-          "color": "#A0FFFFFF",
+          "min_half_w": 22.0,
+          "min_half_h": 16.0,
+          "max_half_w": 64.0,
+          "max_half_h": 64.0,
+          "corner_w": 12.0,
+          "corner_h": 12.0,
+          "line_width": 2,
+          "color": "#FF6CFF8A",
+          "locked_color": "#FFFF4040",
           "blink_ticks": 3,
           "crosshair_from": 0.5
-        },
-        "bar": {
-          "width": 40,
-          "height": 5,
-          "offset_x": 0,
-          "offset_y": 41,
-          "bg_color": "#FF28D448",
-          "fill_color": "#FFDF0408"
-        },
-        "distance": {
-          "format": "[%.2f]",
-          "empty": "[--.--]",
-          "offset_x": 0,
-          "offset_y": 50,
-          "color": "#FF28D448",
-          "blocked_color": "#FFDF0408"
         }
       }
     }

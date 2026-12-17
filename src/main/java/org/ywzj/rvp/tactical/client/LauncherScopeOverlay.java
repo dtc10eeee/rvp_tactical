@@ -1,36 +1,64 @@
 package org.ywzj.rvp.tactical.client;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import java.util.List;
 import java.util.Locale;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.gui.overlay.IGuiOverlay;
+import org.joml.Matrix4f;
+import org.joml.Vector4f;
 import org.ywzj.rvp.tactical.compat.LauncherSeeker;
 import org.ywzj.rvp.tactical.data.LauncherSpec;
+import org.ywzj.vehicle.client.render.util.GuiHelper;
 
 /**
- * 发射器开镜 HUD，按 MCHR 手持轻武器界面移植并改用 MC 的 GUI 缩放坐标系（随窗口分辨率与 GUI 缩放自动适配）：
- * 标枪为 1024 画布 + javelin2 状态图标叠加片，毒刺为 2 的幂整屏镜片；
- * 锁定框（随锁定进度从 70 收紧到目标屏幕尺寸、每 3 刻闪烁、过半显示全屏跟踪十字线）、锁定进度条、距离文本与按键提示。
- * 热成像直接启用 LV/RVP 的热成像后处理，本界面只绘制镜片与分划。
+ * 发射器开镜 HUD（全部按 MC GUI 缩放坐标绘制，随窗口分辨率自适应）：
+ * <ul>
+ *   <li>标枪 {@code clu}：居中大矩形窗口（透明分划贴图）+ 随锁定进度收紧的四角锁定框；</li>
+ *   <li>毒刺 {@code seeker}：居中大圆镜（贴图自带深色遮罩）+ 原样移植 RVP 红外弹缩圈锁定（15→8 平滑收缩，锁定红圈闪烁）；</li>
+ *   <li>视场内敌我目标标记（EODAS 风格）：友军空心圆（16 边）、敌军菱形（4 边），颜色与线框算法沿用 RVP_InfraredContactOverlay；</li>
+ *   <li>顶部小字状态栏、底部按键提示全部放在镜片外或暗边内，不遮挡画面与准星；热成像直接显示 LV/RVP 热成像后处理画面。</li>
+ * </ul>
  */
 public final class LauncherScopeOverlay implements IGuiOverlay {
 
     public static final LauncherScopeOverlay INSTANCE = new LauncherScopeOverlay();
-    private static final int KEY_HINT_COLOR = 0xCFFFFFFF;
-    private static final int CANVAS_BACKDROP = 0xFF000000;
+    private static final int BACKDROP = 0xFF05090A;
+    private static final int ACCENT = 0xFF6CFF8A;
+    private static final int ACCENT_DIM = 0x8028D448;
+    private static final int TEXT_ACCENT = 0xFF8DFFA6;
+    private static final int TEXT_DIM = 0xFF9FB0A8;
+    private static final int TEXT_WARN = 0xFFFFC24A;
+    private static final int TEXT_ALERT = 0xFFFF5050;
+    /** RVP_InfraredContactOverlay 同款绿色。 */
+    private static final int CONTACT_GREEN = 0xFF76FF69;
+    /** RVP RVP_ClientHmdState 红外缩圈平滑常量。 */
+    private static final float IR_BRACKET_MAX_SCALE = 1.1F;
+    private static final float IR_BRACKET_LOCKED_SCALE = 0.5F;
 
     private LauncherScopeOverlay() {}
 
     private record LockView(LauncherSpec.FireMode mode, boolean tracking, boolean locked, float progress,
-                            double horizontalDistance, boolean canFire, boolean loaded) {}
+                            boolean canFire, boolean loaded) {}
+
+    @FunctionalInterface
+    private interface Clip {
+        boolean contains(double x, double y);
+    }
 
     @Override
     public void render(ForgeGui gui, GuiGraphics graphics, float partialTick, int screenWidth, int screenHeight) {
@@ -53,198 +81,166 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         try {
-            if (LauncherSpec.LAYOUT_MCHR_CLU.equals(ui.scope().layout())) {
-                drawCluScope(graphics, mc.font, player, spec, ui, width, height, thermal);
+            if (LauncherSpec.LAYOUT_SEEKER.equals(ui.scope().layout())) {
+                drawSeekerScope(graphics, mc.font, player, spec, ui, width, height, thermal);
             } else {
-                drawSeekerScope(graphics, mc.font, player, spec, ui, width, height);
+                drawCluScope(graphics, mc.font, player, spec, ui, width, height, thermal);
             }
         } finally {
             RenderSystem.disableBlend();
         }
     }
 
-    /** MCHR FGM-148 CLU：1024 画布按 min(w/800,h/700) 缩放并对齐 64 像素，画布外补黑边。 */
+    /** 标枪：居中大矩形窗，四周暗色遮罩，透明底分划贴图叠在窗口中央。 */
     private static void drawCluScope(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
                                      LauncherSpec.UiSpec ui, int width, int height, boolean thermal) {
         LockView view = lockView(player, spec);
-        LauncherSpec.LockUi lockUi = ui.lock();
-        double fac = Math.min(width / 800.0D, height / 700.0D);
-        int size = (int) (1024.0D * fac) / 64 * 64;
-        if (size < 64) {
-            size = 64;
+        int marginX = Math.max(18, Math.round(width * 0.055F));
+        int marginY = Math.max(16, Math.round(height * 0.075F));
+        if (marginX > width / 5) {
+            marginX = width / 5;
         }
-        fac = size / 1024.0D;
-        double left = -(size - width) / 2.0D;
-        double top = -(size - height) / 2.0D - 20.0D;
-        double right = left + size;
-        double bottom = top + size;
+        if (marginY > height / 5) {
+            marginY = height / 5;
+        }
+        int left = marginX;
+        int top = marginY;
+        int right = width - marginX;
+        int bottom = height - marginY;
+        graphics.fill(0, 0, width, top, BACKDROP);
+        graphics.fill(0, bottom, width, height, BACKDROP);
+        graphics.fill(0, top, left, bottom, BACKDROP);
+        graphics.fill(right, top, width, bottom, BACKDROP);
+        drawApertureFrame(graphics, left, top, right, bottom);
 
-        if (lockUi != null && lockUi.brackets() != null && view.tracking()) {
-            drawBrackets(graphics, player, lockUi.brackets(), left, top, right, bottom, width, height, fac, view);
-        }
-        // 画布外黑边（MCHR 四边黑条）
-        if (left > 0.0D) {
-            graphics.fill(0, 0, (int) Math.ceil(left), height, CANVAS_BACKDROP);
-        }
-        if (right < width) {
-            graphics.fill((int) Math.floor(right), 0, width, height, CANVAS_BACKDROP);
-        }
-        if (top > 0.0D) {
-            graphics.fill(0, 0, width, (int) Math.ceil(top), CANVAS_BACKDROP);
-        }
-        if (bottom < height) {
-            graphics.fill(0, (int) Math.floor(bottom), width, height, CANVAS_BACKDROP);
-        }
-        graphics.blit(ui.scope().dayTexture(), (int) Math.round(left), (int) Math.round(top), size, size,
+        int size = Math.max(8, Math.min(right - left, bottom - top));
+        int cx = (left + right) / 2;
+        int cy = (top + bottom) / 2;
+        graphics.blit(ui.scope().dayTexture(), cx - size / 2, cy - size / 2, size, size,
                 0.0F, 0.0F, 1024, 1024, 1024, 1024);
 
-        ResourceLocation overlay = ui.scope().overlayTexture();
-        if (overlay != null) {
-            if (!thermal) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 247, 211, 380, 350); // DAY
-            }
-            int zoomIndex = LauncherClientState.zoomIndex();
-            if (zoomIndex == 0) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 387, 211, 510, 350); // WFOV
-            }
-            if (zoomIndex == spec.zoomLevels().size() - 1) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 511, 211, 645, 350); // NFOV
-            }
-            if (view.tracking()) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 643, 211, 775, 350); // SEEK
-            }
-            String icon = view.mode() == null ? null : view.mode().scopeIcon();
-            if ("top".equals(icon)) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 768, 340, 890, 455); // TOP
-            } else if ("direct".equals(icon)) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 768, 456, 890, 565); // DIR
-            }
-            if (!view.canFire()) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 379, 670, 511, 810); // HANG FIRE
-            }
-            if (!view.loaded()) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 512, 670, 645, 810); // 空弹 [MSL]
-            }
-            if (!view.locked()) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 646, 670, 776, 810); // 跟踪/未锁定
-            }
-            if (thermal) {
-                drawSheetCrop(graphics, overlay, left, top, fac, 768, 562, 890, 694); // FLTR
-            }
+        drawContacts(graphics, height, (x, y) ->
+                x >= left + 4 && x <= right - 4 && y >= top + 4 && y <= bottom - 4);
+        if (ui.lock() != null && ui.lock().brackets() != null) {
+            drawBrackets(graphics, player, ui.lock().brackets(), left, top, right, bottom, view);
         }
-        drawLockHud(graphics, font, player, spec, lockUi, view, width, height);
+        drawStatusHud(graphics, font, player, spec, view, thermal,
+                left, right, Math.max(2, (top - 8) / 2), bottom + Math.max(2, (height - bottom - 8) / 2));
     }
 
-    /** MCHR 毒刺：镜片贴图按 2 的幂放大到覆盖全屏，水平居中并上移 20 像素。 */
+    /** 毒刺：居中大圆镜（贴图自带圆外深色遮罩与分划），叠加 RVP 红外弹缩圈锁定动画。 */
     private static void drawSeekerScope(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
-                                        LauncherSpec.UiSpec ui, int width, int height) {
+                                        LauncherSpec.UiSpec ui, int width, int height, boolean thermal) {
         LockView view = lockView(player, spec);
-        double size = 512.0D;
-        while (size < width || size < height) {
-            size *= 2.0D;
+        int size = Math.max(8, Math.min(width, height));
+        int left = (width - size) / 2;
+        int top = (height - size) / 2;
+        if (left > 0) {
+            graphics.fill(0, 0, left, height, BACKDROP);
+            graphics.fill(left + size, 0, width, height, BACKDROP);
         }
-        double left = -(size - width) / 2.0D;
-        double top = -(size - height) / 2.0D - 20.0D;
-        int drawSize = (int) Math.round(size);
-        graphics.blit(ui.scope().dayTexture(), (int) Math.round(left), (int) Math.round(top), drawSize, drawSize,
-                0.0F, 0.0F, 16, 16, 16, 16);
-        drawLockHud(graphics, font, player, spec, ui.lock(), view, width, height);
+        if (top > 0) {
+            graphics.fill(0, 0, width, top, BACKDROP);
+            graphics.fill(0, top + size, width, height, BACKDROP);
+        }
+        graphics.blit(ui.scope().dayTexture(), left, top, size, size, 0.0F, 0.0F, 1024, 1024, 1024, 1024);
+
+        int cx = width / 2;
+        int cy = height / 2;
+        float aperture = size * 486.0F / 1024.0F - 6.0F;
+        drawContacts(graphics, height, (x, y) -> {
+            double dx = x - cx;
+            double dy = y - cy;
+            return dx * dx + dy * dy <= (double) aperture * aperture;
+        });
+        if (ui.lock() != null && ui.lock().seeker() != null) {
+            drawSeekerLock(graphics, font, player, ui.lock().seeker(), view, cx, cy);
+        }
+        drawStatusHud(graphics, font, player, spec, view, thermal, 14, width - 14, 10, height - 18);
     }
 
-    /** 两种镜片共用的锁定 HUD：按键提示 → 锁定进度条 → 距离文本 → 锁定后发射键提示（MCHR 顺序）。 */
-    private static void drawLockHud(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
-                                    LauncherSpec.LockUi lockUi, LockView view, int width, int height) {
-        int centerX = width / 2;
-        int centerY = height / 2;
-        drawKeyHints(graphics, font, spec, centerX, centerY);
-        if (lockUi == null) {
+    private static void drawApertureFrame(GuiGraphics graphics, int left, int top, int right, int bottom) {
+        graphics.fill(left, top - 1, right, top, ACCENT_DIM);
+        graphics.fill(left, bottom, right, bottom + 1, ACCENT_DIM);
+        graphics.fill(left - 1, top, left, bottom, ACCENT_DIM);
+        graphics.fill(right, top, right + 1, bottom, ACCENT_DIM);
+        int len = Math.max(12, Math.min(26, (right - left) / 26));
+        int t = 2;
+        graphics.fill(left, top, left + len, top + t, ACCENT);
+        graphics.fill(left, top, left + t, top + len, ACCENT);
+        graphics.fill(right - len, top, right, top + t, ACCENT);
+        graphics.fill(right - t, top, right, top + len, ACCENT);
+        graphics.fill(left, bottom - t, left + len, bottom, ACCENT);
+        graphics.fill(left, bottom - len, left + t, bottom, ACCENT);
+        graphics.fill(right - len, bottom - t, right, bottom, ACCENT);
+        graphics.fill(right - t, bottom - len, right, bottom, ACCENT);
+    }
+
+    /** EODAS 风格敌我目标标记：友军 16 边形空心圆，敌军 4 边菱形；线框始终绿色，与 RVP_InfraredContactOverlay 一致。 */
+    private static void drawContacts(GuiGraphics graphics, int guiHeight, Clip clip) {
+        List<LauncherClientState.ContactMarker> contacts = LauncherClientState.contacts();
+        if (contacts.isEmpty()) {
             return;
         }
-        LauncherSpec.Bar bar = lockUi.bar();
-        if (bar != null) {
-            int x = centerX + bar.offsetX() - bar.width() / 2;
-            int y = centerY + bar.offsetY();
-            graphics.fill(x, y, x + bar.width(), y + bar.height(), bar.backgroundColor());
-            int innerW = Math.max(0, bar.width() - 2);
-            int innerH = Math.max(0, bar.height() - 2);
-            int fill = (int) (innerW * Mth.clamp(view.progress(), 0.0F, 1.0F));
-            if (fill > 0 && innerH > 0) {
-                graphics.fill(x + 1, y + 1, x + 1 + fill, y + 1 + innerH, bar.fillColor());
+        graphics.flush();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        BufferBuilder builder = Tesselator.getInstance().getBuilder();
+        builder.begin(VertexFormat.Mode.DEBUG_LINES, DefaultVertexFormat.POSITION_COLOR);
+        Matrix4f pose = graphics.pose().last().pose();
+        float radius = Math.max(2.4F, guiHeight * 0.0088F);
+        for (LauncherClientState.ContactMarker marker : contacts) {
+            if (!clip.contains(marker.x(), marker.y())) {
+                continue;
             }
+            polygon(builder, pose, (float) marker.x(), (float) marker.y(), radius, marker.friendly() ? 16 : 4);
         }
-        LauncherSpec.DistanceText distance = lockUi.distance();
-        if (distance != null) {
-            String text;
-            int color;
-            if (view.tracking()) {
-                text = String.format(Locale.ROOT, distance.format(), view.horizontalDistance());
-                color = view.canFire() ? distance.color() : distance.blockedColor();
-            } else {
-                text = distance.emptyText();
-                color = distance.blockedColor();
-            }
-            graphics.drawCenteredString(font, text, centerX + distance.offsetX(),
-                    centerY + distance.offsetY(), color);
-        }
-        if (view.locked()) {
-            String attackKey = Minecraft.getInstance().options.keyAttack.getTranslatedKeyMessage().getString();
-            graphics.drawCenteredString(font,
-                    Component.translatable("hud.rvp_gadget.shot_key", attackKey),
-                    centerX, centerY + 65, KEY_HINT_COLOR);
+        var mesh = builder.endOrDiscardIfEmpty();
+        if (mesh != null) {
+            BufferUploader.drawWithShader(mesh);
         }
     }
 
-    private static void drawKeyHints(GuiGraphics graphics, Font font, LauncherSpec spec, int centerX, int centerY) {
-        int labelX = centerX + 55;
-        int valueX = labelX + 60;
-        int topY = centerY + 40;
-        if (spec.thermalAvailable()) {
-            graphics.drawString(font, Component.translatable("hud.rvp_gadget.key_cam_mode"),
-                    labelX, topY + 10, KEY_HINT_COLOR, false);
-            graphics.drawString(font, LauncherKeyMappings.THERMAL.getTranslatedKeyMessage(),
-                    valueX, topY + 10, KEY_HINT_COLOR, false);
+    private static void polygon(BufferBuilder builder, Matrix4f pose, float x, float y, float radius, int sides) {
+        float lastX = x + radius;
+        float lastY = y;
+        for (int i = 1; i <= sides; i++) {
+            double angle = 2.0 * Math.PI * i / sides;
+            float nextX = x + (float) Math.cos(angle) * radius;
+            float nextY = y + (float) Math.sin(angle) * radius;
+            line(builder, pose, lastX, lastY, nextX, nextY);
+            lastX = nextX;
+            lastY = nextY;
         }
-        if (spec.zoomLevels().size() > 1) {
-            graphics.drawString(font, Component.translatable("hud.rvp_gadget.key_zoom"),
-                    labelX, topY + 20, KEY_HINT_COLOR, false);
-            graphics.drawString(font, LauncherKeyMappings.ZOOM.getTranslatedKeyMessage(),
-                    valueX, topY + 20, KEY_HINT_COLOR, false);
-        }
-        if (spec.fireModes().size() > 1) {
-            graphics.drawString(font, Component.translatable("hud.rvp_gadget.key_mode"),
-                    labelX, topY + 30, KEY_HINT_COLOR, false);
-            graphics.drawString(font, LauncherKeyMappings.MODE.getTranslatedKeyMessage(),
-                    valueX, topY + 30, KEY_HINT_COLOR, false);
-        }
+    }
+
+    private static void line(BufferBuilder builder, Matrix4f pose, float x1, float y1, float x2, float y2) {
+        builder.vertex(pose, x1, y1, 0).color(CONTACT_GREEN).endVertex();
+        builder.vertex(pose, x2, y2, 0).color(CONTACT_GREEN).endVertex();
     }
 
     /**
-     * MCHR FGM-148 锁定框：目标屏幕点夹在画布内缩 280/370 区域；进度过半开始画贯穿屏幕的跟踪十字线；
-     * 每 2*blinkTicks 刻的前半周期隐藏；四角折线半宽从 max 随进度收紧到目标屏幕包围盒（夹在 [min,max]），
-     * 底角纵向半高按 MCHR 为收紧后半高的 1/6。绘制顺序在画布黑边与镜片之前。
+     * 标枪四角锁定框：夹在镜片窗口内，随锁定进度从 max 半宽/半高收紧到目标屏幕包围盒尺寸；
+     * 进度过半绘制贯穿窗口的跟踪十字线；追踪期按 blinkTicks 闪烁，锁定后常亮并切 lockedColor。
      */
     private static void drawBrackets(GuiGraphics graphics, LocalPlayer player, LauncherSpec.Brackets brackets,
-                                     double left, double top, double right, double bottom,
-                                     int width, int height, double fac, LockView view) {
-        double insetX = 280.0D * fac;
-        double insetY = 370.0D * fac;
-        double cx = LauncherClientState.lockScreenX();
-        double cy = LauncherClientState.lockScreenY();
-        if (!LauncherClientState.lockScreenValid()) {
-            cx = width / 2.0D;
-            cy = height / 2.0D;
-        }
-        double sx = Mth.clamp(cx, left + insetX, right - insetX);
-        double sy = Mth.clamp(cy, top + insetY, bottom - insetY);
+                                     int left, int top, int right, int bottom, LockView view) {
+        int centerX = (left + right) / 2;
+        int centerY = (top + bottom) / 2;
+        double cx = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenX() : centerX;
+        double cy = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenY() : centerY;
+        double inset = 18.0D;
+        double sx = Mth.clamp(cx, left + inset, right - inset);
+        double sy = Mth.clamp(cy, top + inset, bottom - inset);
         int thickness = brackets.lineWidth();
-        int color = brackets.color();
+        int color = view.locked() ? brackets.lockedColor() : brackets.color();
         if (view.progress() >= brackets.crosshairFrom()) {
+            int crossColor = (color & 0x00FFFFFF) | 0x99000000;
             int lineY = (int) Math.round(sy);
             int lineX = (int) Math.round(sx);
-            graphics.fill(0, lineY, width, lineY + thickness, color);
-            graphics.fill(lineX, 0, lineX + thickness, height, color);
+            graphics.fill(left, lineY, right, lineY + thickness, crossColor);
+            graphics.fill(lineX, top, lineX + thickness, bottom, crossColor);
         }
-        if (brackets.blinkTicks() > 0
+        if (!view.locked() && brackets.blinkTicks() > 0
                 && (player.tickCount % (brackets.blinkTicks() * 2)) < brackets.blinkTicks()) {
             return;
         }
@@ -263,11 +259,115 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         segment(graphics, sx - dx, sy - dy, sx - dx + lx, sy - dy, thickness, color);
         segment(graphics, sx + dx, sy - dy + ly, sx + dx, sy - dy, thickness, color);
         segment(graphics, sx + dx, sy - dy, sx + dx - lx, sy - dy, thickness, color);
-        double bottomDy = dy / 6.0D;
-        segment(graphics, sx - dx, sy + bottomDy - ly, sx - dx, sy + bottomDy, thickness, color);
-        segment(graphics, sx - dx, sy + bottomDy, sx - dx + lx, sy + bottomDy, thickness, color);
-        segment(graphics, sx + dx, sy + bottomDy - ly, sx + dx, sy + bottomDy, thickness, color);
-        segment(graphics, sx + dx, sy + bottomDy, sx + dx - lx, sy + bottomDy, thickness, color);
+        segment(graphics, sx - dx, sy + dy - ly, sx - dx, sy + dy, thickness, color);
+        segment(graphics, sx - dx, sy + dy, sx - dx + lx, sy + dy, thickness, color);
+        segment(graphics, sx + dx, sy + dy - ly, sx + dx, sy + dy, thickness, color);
+        segment(graphics, sx + dx, sy + dy, sx + dx - lx, sy + dy, thickness, color);
+    }
+
+    /**
+     * RVP_MissileOverlay 非头瞄红外弹同款：追踪期在画面中心画导引头小圈，
+     * 半径随平滑进度从 maxRadius(15) 收缩到 progressRadius(8)，白色透明度呼吸；锁定后在目标屏幕位置画锁定红圈并闪烁。
+     */
+    private static void drawSeekerLock(GuiGraphics graphics, Font font, LocalPlayer player,
+                                       LauncherSpec.SeekerCircle seeker, LockView view, int centerX, int centerY) {
+        if (view.locked()) {
+            double tx = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenX() : centerX;
+            double ty = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenY() : centerY;
+            float wave = (float) Math.sin(player.tickCount / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
+            int alpha = wave > 0.0F ? 0xCC : 0xFF;
+            int color = (seeker.lockedColor() & 0x00FFFFFF) | (alpha << 24);
+            drawRing(graphics, tx, ty, (float) seeker.lockedRadius(), (float) seeker.thickness(), color);
+        } else if (view.tracking()) {
+            float scale = LauncherClientState.irBracketScale();
+            float shrink = Mth.clamp((scale - IR_BRACKET_LOCKED_SCALE)
+                    / (IR_BRACKET_MAX_SCALE - IR_BRACKET_LOCKED_SCALE), 0.0F, 1.0F);
+            float radius = Mth.lerp(shrink, (float) seeker.progressRadius(), (float) seeker.maxRadius());
+            float pulse = 0.4F + 0.2F * (float) Math.sin(player.tickCount / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
+            int alpha = Mth.clamp(Math.round(pulse * 255.0F), 0, 255);
+            int color = (seeker.color() & 0x00FFFFFF) | (alpha << 24);
+            drawRing(graphics, centerX, centerY, radius, (float) seeker.thickness(), color);
+            Component acquiring = Component.translatable("hud.rvp_gadget.acquiring");
+            graphics.drawString(font, acquiring, centerX - font.width(acquiring) / 2, centerY + 18, 0xFFFFFFFF, true);
+        }
+    }
+
+    private static void drawRing(GuiGraphics graphics, double x, double y, float radius, float thickness, int color) {
+        graphics.flush();
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            pose.translate(x, y, 0.0D);
+            GuiHelper.drawCircle(pose, 0.0F, 0.0F, radius, color, thickness, 0.0F, 0.0F);
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    private static void drawStatusHud(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
+                                      LockView view, boolean thermal,
+                                      int leftX, int rightX, int topY, int bottomY) {
+        String weaponName = player.getMainHandItem().getHoverName().getString();
+        String modeName = view.mode() == null ? "" : Component.translatable(view.mode().nameKey()).getString();
+        String zoom = String.format(Locale.ROOT, "x%.1f", spec.zoomLevels().get(LauncherClientState.zoomIndex()));
+        String header = modeName.isEmpty() ? weaponName + "  |  " + zoom : weaponName + "  |  " + modeName + "  |  " + zoom;
+        graphics.drawString(font, header, leftX, topY, TEXT_ACCENT, true);
+
+        String status;
+        int statusColor;
+        if (LauncherClientState.reloading()) {
+            int pct = (int) Math.round(LauncherClientState.reloadProgress() * 100.0D);
+            status = Component.translatable("hud.rvp_gadget.reloading").getString() + " " + pct + "%";
+            statusColor = TEXT_WARN;
+        } else if (!view.loaded()) {
+            status = Component.translatable("hud.rvp_gadget.empty").getString();
+            statusColor = TEXT_WARN;
+        } else if (spec.lockRequired()) {
+            if (view.tracking() && view.locked()) {
+                status = Component.translatable("hud.rvp_gadget.locked").getString();
+                statusColor = TEXT_ALERT;
+            } else if (view.tracking()) {
+                status = Component.translatable("hud.rvp_gadget.tracking").getString();
+                statusColor = TEXT_ACCENT;
+            } else {
+                status = Component.translatable("hud.rvp_gadget.searching").getString();
+                statusColor = TEXT_DIM;
+            }
+        } else {
+            status = Component.translatable("hud.rvp_gadget.ready").getString();
+            statusColor = TEXT_ACCENT;
+        }
+        if (view.tracking() && !view.canFire()) {
+            status = status + "  |  " + Component.translatable("hud.rvp_gadget.too_close").getString();
+            statusColor = TEXT_ALERT;
+        }
+        graphics.drawString(font, status, rightX - font.width(status), topY, statusColor, true);
+
+        StringBuilder hints = new StringBuilder();
+        appendHint(hints, LauncherKeyMappings.THERMAL, "hud.rvp_gadget.hint_thermal", spec.thermalAvailable());
+        appendHint(hints, LauncherKeyMappings.ZOOM, "hud.rvp_gadget.hint_zoom", spec.zoomLevels().size() > 1);
+        appendHint(hints, LauncherKeyMappings.MODE, "hud.rvp_gadget.hint_mode", spec.fireModes().size() > 1);
+        appendHint(hints, LauncherKeyMappings.RELOAD, "hud.rvp_gadget.hint_reload", true);
+        if (hints.length() > 0) {
+            graphics.drawString(font, hints.toString(), leftX, bottomY, TEXT_DIM, true);
+        }
+        if (spec.thermalAvailable()) {
+            String thermalText = Component.translatable(thermal
+                    ? "hud.rvp_gadget.thermal_on" : "hud.rvp_gadget.thermal_off").getString();
+            graphics.drawString(font, thermalText, rightX - font.width(thermalText), bottomY,
+                    thermal ? TEXT_WARN : TEXT_DIM, true);
+        }
+    }
+
+    private static void appendHint(StringBuilder builder, KeyMapping key, String labelKey, boolean condition) {
+        if (!condition) {
+            return;
+        }
+        if (builder.length() > 0) {
+            builder.append("   ");
+        }
+        builder.append('[').append(key.getTranslatedKeyMessage().getString()).append("] ")
+                .append(Component.translatable(labelKey).getString());
     }
 
     private static void segment(GuiGraphics graphics, double x1, double y1, double x2, double y2,
@@ -281,15 +381,6 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         } else {
             graphics.fill(ax, ay, bx + thickness, ay + thickness, color);
         }
-    }
-
-    private static void drawSheetCrop(GuiGraphics graphics, ResourceLocation sheet, double left, double top,
-                                      double fac, int x1, int y1, int x2, int y2) {
-        int dx = (int) Math.round(left + x1 * fac);
-        int dy = (int) Math.round(top + y1 * fac);
-        int dw = Math.max(1, (int) Math.round((x2 - x1) * fac));
-        int dh = Math.max(1, (int) Math.round((y2 - y1) * fac));
-        graphics.blit(sheet, dx, dy, dw, dh, x1, y1, x2 - x1, y2 - y1, 1024, 1024);
     }
 
     private static LockView lockView(LocalPlayer player, LauncherSpec spec) {
@@ -309,7 +400,6 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             horizontal = Math.sqrt(dx * dx + dz * dz);
         }
         boolean canFire = !tracking || LauncherSpec.meetsMinRange(mode, horizontal);
-        return new LockView(mode, tracking, result.locked() && tracking, progress, horizontal, canFire,
-                LauncherClientState.loaded());
+        return new LockView(mode, tracking, result.locked() && tracking, progress, canFire, LauncherClientState.loaded());
     }
 }

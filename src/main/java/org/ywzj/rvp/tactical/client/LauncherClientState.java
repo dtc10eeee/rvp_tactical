@@ -9,6 +9,7 @@ import com.maydaymemory.mae.control.runner.AnimationRunner;
 import com.maydaymemory.mae.control.runner.LoopingState;
 import com.maydaymemory.mae.control.runner.PauseState;
 import com.maydaymemory.mae.control.runner.PlayingState;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -18,6 +19,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -82,6 +84,11 @@ public final class LauncherClientState {
     private static boolean lockScreenValid;
     private static boolean lockBoxValid;
     private static boolean thermalOwned;
+    private static float irBracketScale = 1.1F;
+    private static List<ContactMarker> contacts = List.of();
+
+    /** 开镜视场内敌我目标屏幕坐标（友军/敌军），由渲染事件每帧投影写入。 */
+    public record ContactMarker(double x, double y, boolean friendly) {}
 
     private LauncherClientState() {}
 
@@ -109,6 +116,8 @@ public final class LauncherClientState {
         lockResult = LauncherSeeker.Result.NONE;
         lockScreenValid = false;
         lockBoxValid = false;
+        irBracketScale = 1.1F;
+        contacts = List.of();
     }
 
     public static void tick() {
@@ -364,6 +373,7 @@ public final class LauncherClientState {
             lockResult = LauncherSeeker.Result.NONE;
             lockScreenValid = false;
             lockedSoundPlayed = false;
+            irBracketScale = 1.1F;
             return;
         }
         LauncherSpec.FireMode fireMode = currentSpec.mode(mode);
@@ -377,12 +387,14 @@ public final class LauncherClientState {
         if (weapon == null) {
             lockResult = LauncherSeeker.Result.NONE;
             lockScreenValid = false;
+            irBracketScale = 1.1F;
             return;
         }
         LauncherSeeker.Result result = LauncherSeeker.update(mc.level, player, currentSpec,
                 weapon.data(), lockState);
         lockResult = result;
         lockState = result.state();
+        updateIrBracketScale(result);
         if (!result.locked()) {
             lockedSoundPlayed = false;
         }
@@ -402,6 +414,14 @@ public final class LauncherClientState {
         SoundEvent event = SoundEvent.createVariableRangeEvent(
                 new ResourceLocation("rvp_gadget", "launcher_" + kind + "_" + suffix));
         player.playSound(event, volume, pitch);
+    }
+
+    /** RVP_ClientHmdState 同款红外缩圈平滑：进度前段加速（eased = 1-(1-p)^2），缩放 1.1 → 0.5 每刻插值 0.45。 */
+    private static void updateIrBracketScale(LauncherSeeker.Result result) {
+        float progress = result.state() == null ? 0.0F : Mth.clamp(result.progress(), 0.0F, 1.0F);
+        float eased = 1.0F - (1.0F - progress) * (1.0F - progress);
+        float target = 1.1F - (1.1F - 0.5F) * eased;
+        irBracketScale += (target - irBracketScale) * 0.45F;
     }
 
     public static void onServerState(S2CLauncherState msg) {
@@ -580,6 +600,18 @@ public final class LauncherClientState {
 
     public static boolean lockBoxValid() {
         return lockBoxValid;
+    }
+
+    public static float irBracketScale() {
+        return irBracketScale;
+    }
+
+    public static List<ContactMarker> contacts() {
+        return contacts;
+    }
+
+    public static void setContacts(List<ContactMarker> markers) {
+        contacts = markers == null || markers.isEmpty() ? List.of() : List.copyOf(markers);
     }
 
     public static void setLockScreen(double x, double y, double boxX, double boxY,

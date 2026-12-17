@@ -62,25 +62,21 @@
     },
     "ui": {
       "scope": {
-        "layout": "mchr_seeker",
+        "layout": "seeker",
         "day": "rvp_gadget:textures/gui/launcher/fim92_scope.png"
       },
+      "contacts": {
+        "range": 512.0
+      },
       "lock": {
-        "bar": {
-          "width": 40,
-          "height": 5,
-          "offset_x": 0,
-          "offset_y": 41,
-          "bg_color": "#FF28D448",
-          "fill_color": "#FFDF0408"
-        },
-        "distance": {
-          "format": "[%.2f]",
-          "empty": "[--.--]",
-          "offset_x": 0,
-          "offset_y": 50,
-          "color": "#FF28D448",
-          "blocked_color": "#FFDF0408"
+        "seeker": {
+          "max_radius": 15.0,
+          "progress_radius": 8.0,
+          "locked_radius": 15.0,
+          "thickness": 0.03,
+          "color": "#FFFFFFFF",
+          "locked_color": "#FFFF0000",
+          "pulse_period_ticks": 10
         }
       }
     }

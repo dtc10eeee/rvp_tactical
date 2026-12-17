@@ -25,10 +25,10 @@ public record LauncherSpec(
         AnimationSpec animations,
         UiSpec ui) {
 
-    /** MCHR FGM-148 风格 1024 画布 + 状态图标叠加片。 */
-    public static final String LAYOUT_MCHR_CLU = "mchr_clu";
-    /** MCHR 毒刺风格整屏 2 的幂镜片。 */
-    public static final String LAYOUT_MCHR_SEEKER = "mchr_seeker";
+    /** 标枪：居中大方窗 + 透明分划贴图 + 四角锁定框收缩。 */
+    public static final String LAYOUT_CLU = "clu";
+    /** 毒刺：居中大圆镜 + 深色遮罩分划贴图 + RVP 红外缩圈锁定。 */
+    public static final String LAYOUT_SEEKER = "seeker";
 
     public LauncherSpec {
         fireModes = fireModes == null ? List.of() : List.copyOf(fireModes);
@@ -36,10 +36,9 @@ public record LauncherSpec(
         lockTargets = lockTargets == null ? List.of() : List.copyOf(lockTargets);
     }
 
-    public record FireMode(String id, String nameKey, ResourceLocation weapon,
-                           @Nullable String scopeIcon, double minRange) {
+    public record FireMode(String id, String nameKey, ResourceLocation weapon, double minRange) {
         public FireMode(String id, String nameKey, ResourceLocation weapon) {
-            this(id, nameKey, weapon, null, 0.0D);
+            this(id, nameKey, weapon, 0.0D);
         }
     }
 
@@ -50,21 +49,23 @@ public record LauncherSpec(
     public record AnimationSpec(Map<String, String> clips, Map<String, Double> events) {
     }
 
-    public record UiSpec(ScopeUi scope, @Nullable LockUi lock) {}
+    public record UiSpec(ScopeUi scope, @Nullable LockUi lock, Contacts contacts) {}
 
-    public record ScopeUi(String layout, ResourceLocation dayTexture, @Nullable ResourceLocation overlayTexture) {}
+    public record ScopeUi(String layout, ResourceLocation dayTexture) {}
 
-    public record LockUi(@Nullable Brackets brackets, @Nullable Bar bar, @Nullable DistanceText distance) {}
+    /** 开镜视场内的敌我目标标记（EODAS 风格）：友军空心圆、敌军菱形；range=0 关闭。 */
+    public record Contacts(double range) {}
 
-    /** MCHR 标枪四角锁定框：目标屏幕偏移夹在 [min,max]，随锁定进度收紧到 max 半宽/半高，闪烁显示。 */
+    public record LockUi(@Nullable Brackets brackets, @Nullable SeekerCircle seeker) {}
+
+    /** 标枪四角锁定框：目标屏幕偏移夹在 [min,max]，随锁定进度从 max 收紧到目标屏幕包围盒。 */
     public record Brackets(double minHalfWidth, double minHalfHeight, double maxHalfWidth, double maxHalfHeight,
                            double cornerWidth, double cornerHeight, int lineWidth,
-                           int color, int blinkTicks, double crosshairFrom) {}
+                           int color, int lockedColor, int blinkTicks, double crosshairFrom) {}
 
-    public record Bar(int width, int height, int offsetX, int offsetY, int backgroundColor, int fillColor) {}
-
-    public record DistanceText(String format, String emptyText, int offsetX, int offsetY,
-                               int color, int blockedColor) {}
+    /** 毒刺：RVP 红外弹导引头小圈，锁定进度中半径从 maxRadius 收缩到 progressRadius，锁定后显示 lockedRadius 红圈。 */
+    public record SeekerCircle(double maxRadius, double progressRadius, double lockedRadius,
+                               double thickness, int color, int lockedColor, int pulsePeriodTicks) {}
 
     public FireMode mode(String id) {
         for (FireMode mode : fireModes) {
