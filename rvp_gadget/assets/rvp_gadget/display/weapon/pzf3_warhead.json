@@ -1,0 +1,6 @@
+{
+  "type": "ywzj_rvp:weapon",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:missile/pzf3_round",
+  "texture": "rvp_gadget:textures/equipment/pzf3.png"
+}

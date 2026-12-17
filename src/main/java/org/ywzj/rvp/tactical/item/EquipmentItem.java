@@ -36,6 +36,7 @@ public class EquipmentItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (player.isPassenger()) return InteractionResultHolder.pass(stack);
         ResourceLocation definitionId = EquipmentStackData.readDefinitionId(stack).orElse(null);
         if (LauncherSpecs.isLauncher(definitionId)) {
             // 发射器：右键进入瞄准使用态（由客户端按键左键发射、R 装填、X 切模式）
@@ -96,6 +97,7 @@ public class EquipmentItem extends Item {
 
             @Override
             public HumanoidModel.ArmPose getArmPose(LivingEntity entityLiving, InteractionHand hand, ItemStack itemStack) {
+                if (entityLiving.isPassenger()) return HumanoidModel.ArmPose.EMPTY;
                 return LauncherSpecs.isLauncher(EquipmentStackData.readDefinitionId(itemStack).orElse(null))
                         ? HumanoidModel.ArmPose.BOW_AND_ARROW : null;
             }

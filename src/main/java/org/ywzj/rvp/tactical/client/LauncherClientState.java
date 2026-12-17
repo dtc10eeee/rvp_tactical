@@ -4,11 +4,6 @@ import com.github.mcmodderanchor.simplebedrockmodel.v1.common.animation.BedrockA
 import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.BakedModelInstance;
 import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.BoneState;
 import com.maydaymemory.mae.basic.Pose;
-import com.maydaymemory.mae.control.runner.AnimationContext;
-import com.maydaymemory.mae.control.runner.AnimationRunner;
-import com.maydaymemory.mae.control.runner.LoopingState;
-import com.maydaymemory.mae.control.runner.PauseState;
-import com.maydaymemory.mae.control.runner.PlayingState;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -47,7 +42,7 @@ import org.ywzj.vehicle.vehicle.LocalVehiclePlayer;
 public final class LauncherClientState {
 
     public enum AnimState {
-        IDLE, EQUIP, AIM_IN, AIM_OUT, FIRE, RELOAD, HOLSTER
+        IDLE, EQUIP, AIM_IN, AIM_OUT, FIRE, HIP_FIRE, RELOAD, HOLSTER
     }
 
     private static ResourceLocation currentDefId;
@@ -67,7 +62,15 @@ public final class LauncherClientState {
 
     private static ResourceLocation animDefId;
     private static BakedModelInstance animInstance;
-    private static AnimationRunner animRunner;
+    /** 资源重载后必须重取骨树与动画。 */
+    private static EquipmentClientDisplays.ClientEntry animatedEntry;
+    /** 当前片段，状态切换时更新一次。 */
+    private static BedrockAnimation activeAnimation;
+    /** 本次绘制所采的原片相位，供手臂与镜片构图共用。 */
+    private static float framePhase;
+    /** 单机暂停开始时间及累计暂停时间，单位纳秒。 */
+    private static long pausedAt;
+    private static long pausedDuration;
     private static String animClipKey = "";
     private static boolean wasAttackDown;
     private static long lastFireRequestNanos;
@@ -85,6 +88,9 @@ public final class LauncherClientState {
     private static boolean lockBoxValid;
     private static boolean thermalOwned;
     private static float irBracketScale = 1.1F;
+    /** 相邻逻辑刻的显示进度，仅用于帧间插值。 */
+    private static float previousIrScale = 1.1F;
+    private static float previousLockProgress;
     private static List<ContactMarker> contacts = List.of();
 
     /** 开镜视场内敌我目标屏幕坐标（友军/敌军），由渲染事件每帧投影写入。 */
@@ -97,6 +103,10 @@ public final class LauncherClientState {
 
     public static void reset() {
         releaseThermal();
+        pausedAt = pausedDuration = 0L;
+        lastFireRequestNanos = 0;
+        wasAttackDown = false;
+        HipFireReticle.reset();
         currentDefId = null;
         currentSpec = null;
         mode = "";
@@ -110,7 +120,8 @@ public final class LauncherClientState {
         scopeActive = false;
         animDefId = null;
         animInstance = null;
-        animRunner = null;
+        animatedEntry = null;
+        activeAnimation = null;
         animClipKey = "";
         lockState = null;
         lockResult = LauncherSeeker.Result.NONE;
@@ -120,13 +131,41 @@ public final class LauncherClientState {
         contacts = List.of();
     }
 
+    private static long animationNow() {
+        long now = System.nanoTime();
+        if (Minecraft.getInstance().isPaused()) {
+            if (pausedAt == 0L) pausedAt = now;
+            return pausedAt - pausedDuration;
+        }
+        if (pausedAt != 0L) {
+            pausedDuration += now - pausedAt;
+            pausedAt = 0L;
+        }
+        return now - pausedDuration;
+    }
+
+    /** 乘员同步与本体镜头切换可能相差一帧，两者都退出后才重新拿起道具。 */
+    static boolean mounted(LocalPlayer player) {
+        var vehicle = LocalVehiclePlayer.instance;
+        return player.isPassenger() || (vehicle != null && vehicle.onVehicle());
+    }
+
     public static void tick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
             return;
         }
-        long now = System.nanoTime();
+        if (mounted(player)) {
+            if (player.getUseItem().getItem() instanceof EquipmentItem) player.stopUsingItem();
+            if (currentSpec != null || holsterSpec != null || thermalOwned) reset();
+            // 清掉战术按键队列，避免下车后补发装填、模式或热像指令。
+            LauncherKeyMappings.discardClicks();
+            wasAttackDown = mc.options.keyAttack.isDown();
+            return;
+        }
+        long now = animationNow();
+        if (mc.isPaused()) return;
         ItemStack mainStack = player.getMainHandItem();
         ResourceLocation heldDef = mainStack.getItem() instanceof EquipmentItem
                 ? EquipmentStackData.readDefinitionId(mainStack).orElse(null) : null;
@@ -135,7 +174,7 @@ public final class LauncherClientState {
             heldDef = null;
         }
 
-        if (!Objects.equals(heldDef, currentDefId)) {
+        if (!Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec) {
             if (currentDefId != null && currentSpec != null && heldDef == null) {
                 holsterDefId = currentDefId;
                 holsterSpec = currentSpec;
@@ -150,17 +189,16 @@ public final class LauncherClientState {
             scopeActive = false;
             thermalOn = false;
             reloading = false;
+            resetAnimator(null);
             if (heldSpec != null && mainStack.getItem() instanceof EquipmentItem) {
                 mode = LauncherStackData.getMode(mainStack, heldSpec);
                 loaded = LauncherStackData.isLoaded(mainStack);
                 zoomIndex = Math.max(0, Math.min(heldSpec.defaultZoomIndex(), heldSpec.zoomLevels().size() - 1));
                 state = AnimState.EQUIP;
                 stateStartNanos = now;
-                resetAnimator(heldDef);
             } else {
                 mode = "";
                 loaded = true;
-                resetAnimator(null);
             }
         }
 
@@ -169,14 +207,14 @@ public final class LauncherClientState {
             mode = mode == null || currentSpec.mode(mode) == null ? LauncherStackData.getMode(mainStack, currentSpec) : mode;
             if (state == AnimState.HOLSTER) {
                 if (elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "holster", 0.35D)) {
-                    state = AnimState.IDLE;
+                    startState(AnimState.IDLE, now);
                 }
                 scopeActive = false;
             } else if (reloading) {
                 state = AnimState.RELOAD;
                 scopeActive = false;
             } else if (using) {
-                if (state == AnimState.IDLE || state == AnimState.EQUIP || state == AnimState.AIM_OUT) {
+                if (state == AnimState.IDLE || state == AnimState.EQUIP || state == AnimState.HIP_FIRE || state == AnimState.AIM_OUT) {
                     startState(AnimState.AIM_IN, now);
                 }
                 if (state == AnimState.AIM_IN) {
@@ -204,12 +242,15 @@ public final class LauncherClientState {
                 lockedSoundPlayed = false;
                 if (state == AnimState.AIM_IN || state == AnimState.FIRE) {
                     startState(AnimState.AIM_OUT, now);
+                } else if (state == AnimState.HIP_FIRE && elapsedSeconds(stateStartNanos, now)
+                        >= clipDuration(currentDefId, "fire", 0.8D)) {
+                    startState(AnimState.IDLE, now);
                 } else if (state == AnimState.EQUIP
                         && elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "equip", 0.4D)) {
-                    state = AnimState.IDLE;
+                    startState(AnimState.IDLE, now);
                 } else if (state == AnimState.AIM_OUT
                         && elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "aim_out", 0.35D)) {
-                    state = AnimState.IDLE;
+                    startState(AnimState.IDLE, now);
                 }
             }
         } else if (state == AnimState.HOLSTER && holsterDefId != null) {
@@ -220,86 +261,83 @@ public final class LauncherClientState {
             }
         }
 
-        updateAnimator(mc, now, mainStack, player);
+        HipFireReticle.tick(player, currentSpec);
         handleInput(mc, player, using, now);
+        LauncherSeeker.Result previous = lockResult;
+        previousIrScale = irBracketScale;
         updateLock(mc, player, using);
+        boolean continuous = previous.target() != null && previous.target() == lockResult.target()
+                && lockResult.progress() >= previous.progress();
+        previousLockProgress = continuous ? previous.progress() : 0.0F;
+        if (!continuous) previousIrScale = irBracketScale;
         syncThermal();
     }
 
     private static void startState(AnimState next, long now) {
+        double offset = 0.0;
+        if ((state == AnimState.AIM_IN && next == AnimState.AIM_OUT)
+                || (state == AnimState.AIM_OUT && next == AnimState.AIM_IN)) {
+            offset = LauncherAnimationTime.reverse(elapsedSeconds(stateStartNanos, now),
+                    clipDuration(currentDefId, clipKeyFor(state), 0.35),
+                    clipDuration(currentDefId, clipKeyFor(next), 0.35));
+        }
         state = next;
-        stateStartNanos = now;
+        stateStartNanos = now - (long) (offset * 1.0E9);
     }
 
     private static void resetAnimator(@Nullable ResourceLocation defId) {
         animDefId = defId;
         animClipKey = "";
-        animRunner = null;
+        animatedEntry = null;
+        activeAnimation = null;
         animInstance = defId == null ? null : EquipmentClientDisplays.newBakedInstance(defId);
     }
 
-    private static void updateAnimator(Minecraft mc, long now, ItemStack mainStack, LocalPlayer player) {
-        ResourceLocation defId = state == AnimState.HOLSTER ? holsterDefId : currentDefId;
-        LauncherSpec spec = state == AnimState.HOLSTER ? holsterSpec : currentSpec;
-        if (defId == null || spec == null) {
-            return;
-        }
-        if (!Objects.equals(animDefId, defId) || animInstance == null) {
+    /** 每个渲染帧按绝对时间采样一次，手臂与本体读取同一份姿态。 */
+    @Nullable
+    static BakedModelInstance sampleFrame(ResourceLocation defId, LauncherSpec spec,
+                                          EquipmentClientDisplays.ClientEntry entry) {
+        if (!Objects.equals(animDefId, defId) || animatedEntry != entry || animInstance == null) {
             resetAnimator(defId);
+            animatedEntry = entry;
         }
-        EquipmentClientDisplays.ClientEntry entry = EquipmentClientDisplays.entry(defId).orElse(null);
-        if (entry == null || animInstance == null) {
-            return;
-        }
+        if (animInstance == null) return null;
         String clipKey = clipKeyFor(state);
-        String clipName = clipNameFor(spec, entry, clipKey);
-        if (!Objects.equals(animClipKey, clipKey) || animRunner == null) {
+        if (!clipKey.equals(animClipKey)) {
             animClipKey = clipKey;
-            BedrockAnimation animation = entry.animations().get(clipName);
-            if (animation != null) {
-                animRunner = new AnimationRunner(animation, new AnimationContext(animation.getSpecifiedEndTimeS()));
-                animRunner.setState("idle".equals(clipKey)
-                        ? new LoopingState(System::nanoTime)
-                        : new PlayingState(System::nanoTime, PauseState::new));
-            } else {
-                animRunner = null;
-            }
+            activeAnimation = entry.animations().get(clipNameFor(spec, entry, clipKey));
         }
-        if (animRunner != null) {
-            animRunner.tick();
-            try {
-                Pose pose = PoseBlenders.BLENDER.blend(animInstance.getBindPose(), animRunner.evaluate());
-                animInstance.applyPose(pose);
-            } catch (RuntimeException ignored) {
-            }
+        long now = animationNow();
+        double elapsed = elapsedSeconds(reloading ? reloadStartNanos : stateStartNanos, now);
+        double clipTime = elapsed;
+        framePhase = 0;
+        Pose bind = animInstance.getBindPose();
+        if (activeAnimation == null) {
+            animInstance.applyPose(bind);
         } else {
-            animInstance.applyPose(animInstance.getBindPose());
-        }
-        updateMissileVisibility(spec, now);
-    }
-
-    private static void updateMissileVisibility(LauncherSpec spec, long now) {
-        if (animInstance == null) {
-            return;
+            double length = activeAnimation.getSpecifiedEndTimeS();
+            if (length <= 0) length = activeAnimation.getEndTimeS();
+            clipTime = LauncherAnimationTime.sample(elapsed, length, state == AnimState.IDLE,
+                    reloading ? reloadTotalTicks : 0);
+            try {
+                // 使用本体的加法混合器叠加绑定姿态，避免每刻重复启动播放器。
+                animInstance.applyPose(PoseBlenders.BLENDER.blend(bind, activeAnimation.evaluate((float) clipTime)));
+                if (length > 0) framePhase = (float) (clipTime / length);
+            } catch (RuntimeException failure) {
+                org.apache.logging.log4j.LogManager.getLogger("rvp_gadget")
+                        .warn("发射器动画采样失败，当前片段回退绑定姿态 {} / {}", defId, clipKey, failure);
+                activeAnimation = null;
+                animInstance.applyPose(bind);
+            }
         }
         int index = animInstance.getIndex("missile");
-        if (index < 0) {
-            return;
+        BoneState bone = index < 0 ? null : animInstance.getBone(index);
+        if (bone != null) {
+            // reload_insert 是原片上的秒数，与缩放后的模型采样共用一个时间轴。
+            bone.visible = reloading ? clipTime >= spec.eventTime("reload_insert", 1.5D)
+                    : (state == AnimState.FIRE || state == AnimState.HIP_FIRE) ? clipTime < spec.eventTime("launch", 0.05D) : loaded;
         }
-        BoneState bone = animInstance.getBone(index);
-        if (bone == null) {
-            return;
-        }
-        boolean show;
-        if (reloading) {
-            double elapsed = (now - reloadStartNanos) / 1.0E9D;
-            show = elapsed >= spec.eventTime("reload_insert", 1.5D);
-        } else if (state == AnimState.FIRE) {
-            show = elapsedSeconds(stateStartNanos, now) < spec.eventTime("launch", 0.05D);
-        } else {
-            show = loaded;
-        }
-        bone.visible = show;
+        return animInstance;
     }
 
     private static String clipKeyFor(AnimState animState) {
@@ -308,7 +346,7 @@ public final class LauncherClientState {
             case EQUIP -> "equip";
             case AIM_IN -> "aim_in";
             case AIM_OUT -> "aim_out";
-            case FIRE -> "fire";
+            case FIRE, HIP_FIRE -> "fire";
             case RELOAD -> "reload";
             case HOLSTER -> "holster";
         };
@@ -326,6 +364,18 @@ public final class LauncherClientState {
             }
         }
         return mapped;
+    }
+
+    /** 原版攻击事件在未使用物品时触发，取消挖掘与挥手后只发送一次主手腰射请求。 */
+    static boolean onHipAttack(LocalPlayer player) {
+        if (!HipFireReticle.available(player) || player.isUsingItem()) return false;
+        long now = animationNow();
+        if (!reloading && loaded && !wasAttackDown && now - lastFireRequestNanos > 150_000_000L) {
+            lastFireRequestNanos = now;
+            wasAttackDown = true;
+            TacticalNetwork.CHANNEL.sendToServer(new C2SLauncherAction(C2SLauncherAction.Action.HIP_FIRE));
+        }
+        return true;
     }
 
     private static void handleInput(Minecraft mc, LocalPlayer player, boolean using, long now) {
@@ -398,7 +448,7 @@ public final class LauncherClientState {
         if (!result.locked()) {
             lockedSoundPlayed = false;
         }
-        long now = System.nanoTime();
+        long now = animationNow();
         String kind = soundKind(currentDefId);
         if (result.state() != null && !result.locked() && now >= nextSearchSoundNanos) {
             nextSearchSoundNanos = now + 500_000_000L;
@@ -427,13 +477,13 @@ public final class LauncherClientState {
     public static void onServerState(S2CLauncherState msg) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null || msg.holderEntityId() != player.getId()) {
+        if (player == null || mounted(player) || msg.holderEntityId() != player.getId()) {
             return;
         }
         if (currentDefId == null || !Objects.equals(currentDefId, msg.definitionId())) {
             return;
         }
-        long now = System.nanoTime();
+        long now = animationNow();
         loaded = msg.loaded();
         if (msg.mode() != null && !msg.mode().isBlank() && currentSpec != null && currentSpec.mode(msg.mode()) != null) {
             mode = msg.mode();
@@ -457,17 +507,18 @@ public final class LauncherClientState {
                 reloading = false;
                 loaded = true;
                 if (state == AnimState.RELOAD) {
-                    state = AnimState.IDLE;
+                    startState(AnimState.IDLE, now);
                 }
             }
-            case FIRE -> {
+            case FIRE, HIP_FIRE -> {
                 loaded = false;
                 reloading = false;
                 lockState = null;
                 lockResult = LauncherSeeker.Result.NONE;
                 lockedSoundPlayed = false;
                 if (state != AnimState.RELOAD) {
-                    state = AnimState.FIRE;
+                    // 腰射发射后保持肩下视角，右键可直接抬镜接续照射。
+                    state = msg.kind() == S2CLauncherState.Kind.HIP_FIRE ? AnimState.HIP_FIRE : AnimState.FIRE;
                     stateStartNanos = now;
                 }
             }
@@ -507,8 +558,7 @@ public final class LauncherClientState {
     }
 
     private static String soundKind(@Nullable ResourceLocation defId) {
-        String path = defId == null ? "" : defId.getPath();
-        return path.contains("javelin") ? "javelin" : "fim92";
+        return defId == null ? "" : defId.getPath();
     }
 
     // ---- accessors for renderer / overlay ----
@@ -542,7 +592,8 @@ public final class LauncherClientState {
     }
 
     public static boolean isScopeActive() {
-        return scopeActive && currentSpec != null;
+        var player = Minecraft.getInstance().player;
+        return scopeActive && currentSpec != null && player != null && !mounted(player);
     }
 
     public static boolean thermalOn() {
@@ -569,9 +620,7 @@ public final class LauncherClientState {
         if (!reloading || currentSpec == null) {
             return 0.0D;
         }
-        double elapsed = (System.nanoTime() - reloadStartNanos) / 1.0E9D;
-        double total = Math.max(0.05D, reloadTotalTicks / 20.0D);
-        return Math.max(0.0D, Math.min(1.0D, elapsed / total));
+        return LauncherAnimationTime.reloadFraction(elapsedSeconds(reloadStartNanos, animationNow()), reloadTotalTicks);
     }
 
     public static LauncherSeeker.Result lockResult() {
@@ -602,8 +651,12 @@ public final class LauncherClientState {
         return lockBoxValid;
     }
 
-    public static float irBracketScale() {
-        return irBracketScale;
+    static float lockProgress(float partialTick) {
+        return lockResult.locked() ? 1.0F : Mth.lerp(partialTick, previousLockProgress, lockResult.progress());
+    }
+
+    static float irBracketScale(float partialTick) {
+        return Mth.lerp(partialTick, previousIrScale, irBracketScale);
     }
 
     public static List<ContactMarker> contacts() {
@@ -630,24 +683,12 @@ public final class LauncherClientState {
      * LV 的 LocalVehiclePlayer 每刻都会在非载具炮镜时关闭热成像，所以需在 tick 末尾与渲染前重复断言。
      */
     public static void syncThermal() {
-        if (currentSpec == null) {
-            releaseThermal();
-            return;
-        }
-        if (RVP_ClientHitlState.isActive()) {
-            return;
-        }
-        LocalVehiclePlayer lvp = LocalVehiclePlayer.instance;
-        if (lvp != null && lvp.onVehicle() && lvp.viewType == LocalVehiclePlayer.ViewType.SCOPE) {
-            thermalOwned = false;
-            return;
-        }
-        boolean want = scopeActive && thermalOn() && currentSpec.thermalAvailable();
+        boolean want = isScopeActive() && thermalOn() && !RVP_ClientHitlState.isActive();
         if (want) {
             if (!ThermalHandler.isActive()) {
                 ThermalHandler.setActive(true);
+                thermalOwned = true;
             }
-            thermalOwned = true;
         } else {
             releaseThermal();
         }
@@ -656,6 +697,10 @@ public final class LauncherClientState {
     public static void releaseThermal() {
         if (thermalOwned) {
             thermalOwned = false;
+            // 载具炮镜或弹上视角已接管后，不能关闭其热成像。
+            var lvp = LocalVehiclePlayer.instance;
+            if (RVP_ClientHitlState.isActive() || (lvp != null && lvp.onVehicle()
+                    && lvp.viewType == LocalVehiclePlayer.ViewType.SCOPE)) return;
             if (ThermalHandler.isActive()) {
                 ThermalHandler.setActive(false);
             }
@@ -667,12 +712,16 @@ public final class LauncherClientState {
         return Objects.equals(animDefId, defId) ? animInstance : null;
     }
 
+    static float framePhase() {
+        return framePhase;
+    }
+
     public static String animClipKey() {
         return animClipKey;
     }
 
     public static double elapsedStateSeconds() {
-        return elapsedSeconds(stateStartNanos, System.nanoTime());
+        return elapsedSeconds(stateStartNanos, animationNow());
     }
 
     public static String formatDistance(double distance) {

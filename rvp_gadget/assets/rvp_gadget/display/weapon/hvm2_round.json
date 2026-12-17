@@ -1,0 +1,11 @@
+{
+  "type": "ywzj_rvp:weapon",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:missile/hvm2_round",
+  "texture": "rvp_gadget:textures/equipment/hvm2_round.png",
+  "sounds": {
+    "fire": "rvp:launch_surface",
+    "reload": "ywzj_vehicle:common_reload"
+  },
+  "animations": "rvp_gadget:missile/hvm2_round.animation"
+}

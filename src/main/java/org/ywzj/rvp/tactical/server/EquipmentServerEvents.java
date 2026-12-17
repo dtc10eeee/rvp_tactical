@@ -88,6 +88,28 @@ public final class EquipmentServerEvents {
     }
 
     @SubscribeEvent
+    public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            LauncherDesignation.clear(player.getUUID());
+            LauncherService.INSTANCE.clearMotion(player.getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onChangeWorld(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            LauncherDesignation.clear(player.getUUID());
+            LauncherService.INSTANCE.clearMotion(player.getUUID());
+        }
+    }
+
+    @SubscribeEvent
+    public static void onStop(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        LauncherDesignation.clearAll();
+        LauncherService.INSTANCE.clearMotions();
+    }
+
+    @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             LauncherService.INSTANCE.tick(event.getServer());
@@ -97,6 +119,8 @@ public final class EquipmentServerEvents {
     /** 服务端启动完成后（上游武器索引已应用）核对原生道具的 RVP 武器外键并输出诊断。 */
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
+        // 在母包注册完成后接入无武器站的单兵弹体。
+        LauncherDesignation.install();
         EquipmentCatalog catalog = ServerEquipmentCatalog.current();
         for (EquipmentDefinition definition : catalog.definitions().values()) {
             if (!definition.isNative()) {

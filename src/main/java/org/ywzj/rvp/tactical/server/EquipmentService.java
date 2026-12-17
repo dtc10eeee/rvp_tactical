@@ -269,6 +269,7 @@ public final class EquipmentService {
 
     /** 公共前置校验：物品实例、目录与定义、冷却、原生引用与 RVP 武器解析。失败时已给玩家提示。 */
     private Preparation prepare(ServerPlayer player, ItemStack stack) {
+        if (player.isPassenger()) return Preparation.fail(UseResult.failed(Failure.NOT_SUPPORTED));
         EquipmentStackData stackData = EquipmentStackData.read(stack).orElse(null);
         if (stackData == null) {
             return Preparation.fail(fail(player, Failure.INVALID_STACK, "message.rvp_gadget.invalid_stack"));
@@ -333,6 +334,7 @@ public final class EquipmentService {
      * 关联指向的实体已消失时先清掉失效项再尝试下一枚；没有可引爆目标时提示并返回 false。
      */
     public boolean triggerRemote(ServerPlayer player) {
+        if (player.isPassenger()) return false;
         if (!(player.level() instanceof ServerLevel level)) {
             return false;
         }

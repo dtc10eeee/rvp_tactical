@@ -1,0 +1,40 @@
+{
+  "type": "rvp:machinegun",
+  "name": "Panzerfaust 3 Tandem",
+  "shoot_interval": 0,
+  "fire_data": {
+    "spread": 0.0,
+    "fire_mode": "FULL_AUTO"
+  },
+  "projectile_data": {
+    "velocity": 0.5,
+    "gravity": -0.005,
+    "drag": 0.01,
+    "rotate_to_motion": true
+  },
+  "fuse_data": {},
+  "effects_data": {
+    "trajectory_particle": "minecraft:flame",
+    "impact_particle": "minecraft:block",
+    "explosion_particle": "minecraft:explosion_emitter"
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "radius": 5,
+      "damage": 40,
+      "proximity_fuze": false,
+      "destroy_block": true
+    }
+  },
+  "collision_data": {
+    "direct_damage": 500,
+    "direct_damage_factor": {
+      "vehicle_default": 1.0
+    }
+  },
+  "fire_control_sensor_type_override": "eo",
+  "seeker_color": "0xFFFFFF",
+  "name_CN": "铁拳 3 二级弹头",
+  "life": 15
+}

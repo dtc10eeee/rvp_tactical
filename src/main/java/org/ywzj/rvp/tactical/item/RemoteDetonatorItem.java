@@ -19,6 +19,7 @@ public class RemoteDetonatorItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
+        if (player.isPassenger()) return InteractionResultHolder.pass(stack);
         if (level.isClientSide()) {
             return InteractionResultHolder.success(stack);
         }

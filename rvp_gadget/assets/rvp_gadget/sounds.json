@@ -70,5 +70,53 @@
     "sounds": [
       "rvp_gadget:launcher/javelin_locked"
     ]
+  },
+  "launcher_hvm2_fire_1p": {
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_1p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_hvm2_fire_1p"
+  },
+  "launcher_hvm2_fire_3p": {
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_3p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_hvm2_fire_3p"
+  },
+  "launcher_hvm2_fire_far": {
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_far"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_hvm2_fire_far"
+  },
+  "launcher_hvm2_reload": {
+    "sounds": [
+      "rvp_gadget:launcher/fim92_reload"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_hvm2_reload"
+  },
+  "launcher_pzf3_fire_1p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_1p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_pzf3_fire_1p"
+  },
+  "launcher_pzf3_fire_3p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_3p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_pzf3_fire_3p"
+  },
+  "launcher_pzf3_fire_far": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_far"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_pzf3_fire_far"
+  },
+  "launcher_pzf3_reload": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_reload"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_pzf3_reload"
   }
 }

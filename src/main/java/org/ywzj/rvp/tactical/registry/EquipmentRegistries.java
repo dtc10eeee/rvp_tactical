@@ -39,6 +39,13 @@ public final class EquipmentRegistries {
     public static final RegistryObject<Item> AMMO_JAVELIN = ITEMS.register("ammo_javelin",
             () -> new Item(new Item.Properties().stacksTo(8)));
 
+    /** 新发射器的背包弹药，消耗关系由各自的 ammo_item 指定。 */
+    public static final RegistryObject<Item> AMMO_HVM2 = ITEMS.register("ammo_hvm2",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+    /** 铁拳弹药独立计数。 */
+    public static final RegistryObject<Item> AMMO_PZF3 = ITEMS.register("ammo_pzf3",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+
     /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
     public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
             () -> CreativeModeTab.builder()
@@ -55,6 +62,8 @@ public final class EquipmentRegistries {
                                 });
                         output.accept(AMMO_FIM92.get());
                         output.accept(AMMO_JAVELIN.get());
+                        output.accept(AMMO_HVM2.get());
+                        output.accept(AMMO_PZF3.get());
                     })
                     .build());
 

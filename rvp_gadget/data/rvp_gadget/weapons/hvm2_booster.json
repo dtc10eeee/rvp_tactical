@@ -1,0 +1,67 @@
+{
+  "type": "rvp:rocket",
+  "name": "Starstreak Spent Booster",
+  "name_CN": "星痕脱落助推段",
+  "life": 600,
+  "shoot_interval": 0,
+  "max_capacity": 1,
+  "reload": {
+    "time": 1,
+    "ammo": "ywzj_vehicle:ammo_rocket"
+  },
+  "fire_data": {
+    "spread": 0,
+    "fire_mode": "FULL_AUTO"
+  },
+  "projectile_data": {
+    "velocity": 0.1,
+    "gravity": -0.18,
+    "drag": 0.12,
+    "mass": 1.0,
+    "drag_coefficient": 0.012,
+    "gravity_in_water": -0.08,
+    "drag_in_water": 0.2,
+    "constant_speed": false,
+    "has_rocket_engine": false,
+    "rotate_to_motion": true,
+    "inherit_vehicle_velocity": false,
+    "collision_box_size": 0.7,
+    "max_speed": 12,
+    "min_speed": 0
+  },
+  "fuse_data": {
+    "detonate_on_life_end": false
+  },
+  "guidance_data": {
+    "guidance_type": "NONE"
+  },
+  "effects_data": {
+    "trajectory_particle": "none"
+  },
+  "collision_data": {
+    "direct_damage": 0
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "damage": 50,
+      "radius": 10,
+      "destroy_block": false,
+      "destroy_radius": 0,
+      "explosion_damage_factor": {
+        "player": 1,
+        "living": 1,
+        "vehicle_default": 1
+      }
+    },
+    "napalm_data": {
+      "area_duration_ticks": 200,
+      "burn": {
+        "ignite_chance": 1,
+        "total_damage": 50,
+        "duration_ticks": 100
+      },
+      "area_radius": 3
+    }
+  }
+}

@@ -6,13 +6,14 @@ import java.io.InputStream;
 import java.net.JarURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.Properties;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Enumeration;
@@ -30,7 +31,7 @@ import org.ywzj.vehicle.custom.serialize.GsonUtil;
  * 首次启动自动解压到游戏目录 {@code rvp_gadget/}（含 {@code pack.meta.json} / {@code pack.mcmeta} /
  * {@code data/} / {@code assets/}），供 {@link EquipmentPackFinder} 作为高优先级资源/数据包加载。
  * 已存在且 {@code pack.meta.json} 版本与内嵌一致时跳过（保留玩家改动）；版本变化或清单损坏时先把旧目录
- * 备份到 {@code rvp_gadget_backup/rvp_gadget_<时间戳>} 再重新解压。
+ * 备份到 {@code rvp_gadget_backup/rvp_gadget_<时间戳>} ，随后仅补齐缺失项、更新未定制的默认配置。
  */
 public final class TacticalPackInstaller {
 
@@ -58,7 +59,7 @@ public final class TacticalPackInstaller {
         }
     }
 
-    /** 已安装且版本与内嵌一致返回 true；版本不同时先备份并清理旧目录返回 false。 */
+    /** 已安装且版本与内嵌一致返回 true；版本不同时先备份并保留旧目录返回 false。 */
     private static boolean shouldSkipInstall(Path targetPath) throws IOException {
         Path metaPath = targetPath.resolve(META_FILE);
         if (!Files.isDirectory(targetPath) || !Files.isRegularFile(metaPath)) {
@@ -85,7 +86,6 @@ public final class TacticalPackInstaller {
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         Path backupPath = backupRoot.resolve(PACK_FOLDER_NAME + "_" + timestamp);
         copyFolder(targetPath, backupPath);
-        deleteTree(targetPath);
         LOGGER.info("[rvp_gadget] 旧内容包已备份到 {}", backupPath);
     }
 
@@ -119,6 +119,11 @@ public final class TacticalPackInstaller {
             return;
         }
         Files.createDirectories(targetPath);
+        // 旧版出厂配置指纹随模组打包，不能从可编辑的外部包读取。
+        Properties defaults = new Properties();
+        try (var input = TacticalEquipmentMod.class.getResourceAsStream("/rvp_gadget-defaults.properties")) {
+            if (input != null) defaults.load(input);
+        }
         if ("jar".equals(url.getProtocol())) {
             JarURLConnection connection = (JarURLConnection) url.openConnection();
             try (JarFile jar = connection.getJarFile()) {
@@ -129,20 +134,60 @@ public final class TacticalPackInstaller {
                     if (!name.startsWith(JAR_ENTRY_PREFIX) || entry.isDirectory()) {
                         continue;
                     }
-                    Path dest = targetPath.resolve(name.substring(JAR_ENTRY_PREFIX.length())).normalize();
-                    if (!dest.startsWith(targetPath.normalize())) {
-                        continue;
-                    }
-                    Files.createDirectories(dest.getParent());
+                    String relative = name.substring(JAR_ENTRY_PREFIX.length());
+                    if (META_FILE.equals(relative)) continue;
                     try (InputStream in = jar.getInputStream(entry)) {
-                        Files.copy(in, dest, StandardCopyOption.REPLACE_EXISTING);
+                        installFile(targetPath, relative, in, defaults);
                     }
                 }
             }
         } else {
             // 生产为 file:，开发运行（Forge UnionFileSystem）为 union:；统一按 NIO Path 目录遍历
             Path source = Paths.get(url.toURI());
-            copyFolder(source, targetPath);
+            try (Stream<Path> walk = Files.walk(source)) {
+                for (Path file : (Iterable<Path>) walk.filter(Files::isRegularFile)::iterator) {
+                    String relative = source.relativize(file).toString().replace('\\', '/');
+                    if (META_FILE.equals(relative)) continue;
+                    try (InputStream in = Files.newInputStream(file)) {
+                        installFile(targetPath, relative, in, defaults);
+                    }
+                }
+            }
+        }
+        // 最后才写版本标记，中途失败可在下次启动时重试。
+        try (var in = TacticalEquipmentMod.class.getResourceAsStream(PACK_RESOURCE_ROOT + "/" + META_FILE)) {
+            if (in == null) throw new IOException("缺少内嵌包清单");
+            Path meta = targetPath.resolve(META_FILE);
+            if (!Files.isSymbolicLink(meta)) Files.copy(in, meta, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    /** 新美术资源采用独立路径。只替换内容仍与出厂版本一致的配置，保留自定义文件及旧素材。 */
+    static void installFile(Path root, String relative, InputStream input, Properties defaults) throws IOException {
+        Path file = root.resolve(relative).normalize();
+        if (!file.startsWith(root.normalize())) throw new IOException("包内路径越界 " + relative);
+        for (Path part = file; part != null && part.startsWith(root); part = part.getParent()) {
+            if (Files.isSymbolicLink(part)) throw new IOException("跳过符号链接 " + relative);
+        }
+        if (!Files.exists(file)) {
+            Files.createDirectories(file.getParent());
+            Files.copy(input, file);
+            return;
+        }
+        String expected = defaults.getProperty(relative);
+        if (expected == null) return;
+        try {
+            byte[] data = Files.readString(file, StandardCharsets.UTF_8).replace("\r\n", "\n")
+                    .getBytes(StandardCharsets.UTF_8);
+            String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+            // 同一文件可有多个历史发行版，匹配任一原始指纹即可升级。
+            if (java.util.Arrays.asList(expected.split(",")).contains(hash)) {
+                Files.copy(input, file, StandardCopyOption.REPLACE_EXISTING);
+            } else {
+                LOGGER.info("[rvp_gadget] 保留本地配置 {}", relative);
+            }
+        } catch (NoSuchAlgorithmException e) {
+            throw new IOException(e);
         }
     }
 
@@ -158,21 +203,5 @@ public final class TacticalPackInstaller {
                 }
             }
         }
-    }
-
-    private static void deleteTree(Path root) throws IOException {
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult postVisitDirectory(Path dir, IOException exc) throws IOException {
-                Files.delete(dir);
-                return FileVisitResult.CONTINUE;
-            }
-        });
     }
 }

@@ -3,10 +3,10 @@ package org.ywzj.rvp.tactical.client;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.client.KeyMapping;
@@ -21,24 +21,12 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraftforge.client.gui.overlay.ForgeGui;
 import net.minecraftforge.client.gui.overlay.IGuiOverlay;
-import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
-import org.joml.Vector4f;
 import org.ywzj.rvp.tactical.compat.LauncherSeeker;
 import org.ywzj.rvp.tactical.data.LauncherSpec;
 import org.ywzj.vehicle.client.render.util.GuiHelper;
 
-/**
- * 发射器开镜 HUD（全部按 MC GUI 缩放坐标绘制，随窗口分辨率自适应）：
- * 瞄准具图像直接使用 MCHR 原图（javelin.png / javelin2.png / stinger.png），只调整大小、居中与按钮位置：
- * <ul>
- *   <li>标枪 {@code clu}：javelin.png 窗口裁片按原比例放大并严格居中，javelin2.png 状态图标缩小后排成底栏右侧小图标；</li>
- *   <li>毒刺 {@code seeker}：stinger.png 圆形镜窗按屏幕短边 94% 放大并严格居中（圆窗中心与半径按原图实测）；</li>
- *   <li>锁定界面：标枪四角框随进度收紧（追踪绿/锁定红/过半跟踪十字线）；毒刺移植 RVP 红外弹缩圈（15→8 平滑收缩、锁定红圈闪烁）；</li>
- *   <li>EODAS 风格敌我标记：视场内友军 16 边空心圆、敌军 4 边菱形（照搬 RVP_InfraredContactOverlay 线框与颜色）；</li>
- *   <li>顶部/底部暗边放置状态与按键提示，不遮挡镜内画面。</li>
- * </ul>
- */
+/** 开镜显示只读取游戏状态。两套面板分别使用矩形设计画布和圆形透景区域。 */
 public final class LauncherScopeOverlay implements IGuiOverlay {
 
     public static final LauncherScopeOverlay INSTANCE = new LauncherScopeOverlay();
@@ -53,13 +41,10 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
     /** RVP_ClientHmdState 红外缩圈平滑常量。 */
     private static final float IR_BRACKET_MAX_SCALE = 1.1F;
     private static final float IR_BRACKET_LOCKED_SCALE = 0.5F;
-    /** MCHR javelin.png：窗口透明区 x 259..764、y 345..678，四周留 14 像素圆角与辉光边框。 */
-    private static final float CLU_CROP_X = 245.0F;
-    private static final float CLU_CROP_Y = 331.0F;
-    private static final float CLU_CROP_W = 533.0F;
-    private static final float CLU_CROP_H = 361.0F;
-    private static final float CLU_CROP_ASPECT = CLU_CROP_W / CLU_CROP_H;
-    private static final float CLU_CROP_MARGIN = 14.0F;
+    /** CLU 搜索与跟踪阶段的白色线框。 */
+    private static final int SEARCH_WHITE = 0xFFFFFFFF;
+    /** 复用原有图集的 14 个灯位，避免逐帧创建数组。 */
+    private static final CluLayout.Lamp[] LAMPS = CluLayout.Lamp.values();
     /** MCHR stinger.png（2048）：透明圆窗中心 (1026, 1072)、半径 448。 */
     private static final float STINGER_TEX = 2048.0F;
     private static final float STINGER_CIRCLE_CX = 1026.0F;
@@ -97,60 +82,117 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         try {
-            if (LauncherSpec.LAYOUT_SEEKER.equals(ui.scope().layout())) {
-                drawSeekerScope(graphics, mc.font, player, spec, ui, width, height);
+            if (LauncherSpec.LAYOUT_OPTIC.equals(ui.scope().layout())) {
+                drawOptic(graphics, mc.font, player, spec, width, height, partialTick);
+            } else if (LauncherSpec.LAYOUT_SEEKER.equals(ui.scope().layout())) {
+                drawSeekerScope(graphics, mc.font, player, spec, ui, width, height, partialTick);
             } else {
-                drawCluScope(graphics, mc.font, player, spec, ui, width, height, thermal);
+                drawCluScope(graphics, mc.font, player, spec, ui, width, height, thermal, partialTick);
             }
         } finally {
+            graphics.flush();
             RenderSystem.disableBlend();
         }
     }
 
-    /** 标枪：MCHR javelin.png 窗口裁片按原比例放大到屏幕高度 86% 并居中；javelin2 状态图标缩小放底栏右侧。 */
-    private static void drawCluScope(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
-                                     LauncherSpec.UiSpec ui, int width, int height, boolean thermal) {
-        LockView view = lockView(player, spec);
-        int winH = Math.round(height * 0.86F);
-        int winW = Math.round(winH * CLU_CROP_ASPECT);
-        int maxW = Math.round(width * 0.88F);
-        if (winW > maxW) {
-            winW = maxW;
-            winH = Math.round(winW / CLU_CROP_ASPECT);
-        }
-        winW = Math.max(16, winW);
-        winH = Math.max(16, winH);
-        int left = (width - winW) / 2;
-        int top = (height - winH) / 2;
-        int right = left + winW;
-        int bottom = top + winH;
-        graphics.fill(0, 0, width, top, BACKDROP);
-        graphics.fill(0, bottom, width, height, BACKDROP);
-        graphics.fill(0, top, left, bottom, BACKDROP);
-        graphics.fill(right, top, width, bottom, BACKDROP);
-        graphics.blit(ui.scope().dayTexture(), left, top, winW, winH,
-                CLU_CROP_X, CLU_CROP_Y, (int) CLU_CROP_W, (int) CLU_CROP_H, 1024, 1024);
+    /** GUI 的 fill/flush 会结束 RenderType 的混合状态，绘制透明纹理前必须重新设置。 */
+    private static void beginTexture(GuiGraphics graphics) {
+        graphics.flush();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShaderColor(1, 1, 1, 1);
+    }
 
-        int innerLeft = left + Math.round(winW * CLU_CROP_MARGIN / CLU_CROP_W);
-        int innerTop = top + Math.round(winH * CLU_CROP_MARGIN / CLU_CROP_H);
-        int innerRight = right - Math.round(winW * CLU_CROP_MARGIN / CLU_CROP_W);
-        int innerBottom = bottom - Math.round(winH * CLU_CROP_MARGIN / CLU_CROP_H);
-        drawContacts(graphics, height, (x, y) ->
-                x >= innerLeft + 2 && x <= innerRight - 2 && y >= innerTop + 2 && y <= innerBottom - 2);
-        if (ui.lock() != null && ui.lock().brackets() != null) {
-            drawBrackets(graphics, player, ui.lock().brackets(), innerLeft, innerTop, innerRight, innerBottom, view);
+    private static void drawCluScope(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
+                                     LauncherSpec.UiSpec ui, int width, int height, boolean thermal, float partial) {
+        LockView view = lockView(player, spec, partial);
+        float scale = CluLayout.scale(width, height);
+        if (scale <= 0) return;
+        float midX = width * 0.5F, midY = height * 0.5F;
+        PoseStack pose = graphics.pose();
+        pose.pushPose();
+        try {
+            pose.translate(midX, midY, 0);
+            pose.scale(scale, scale, 1);
+            int edgeX = (int) Math.ceil(midX / scale) + 1;
+            int edgeY = (int) Math.ceil(midY / scale) + 1;
+            int w = CluLayout.HALF_W, h = CluLayout.HALF_H;
+            // 遮住矩形透景区以外的全部画面，宽屏和窄屏均无漏光。
+            graphics.fill(-edgeX, -edgeY, edgeX, -h, BACKDROP);
+            graphics.fill(-edgeX, h, edgeX, edgeY, BACKDROP);
+            graphics.fill(-edgeX, -h, -w, h, BACKDROP);
+            graphics.fill(w, -h, edgeX, h, BACKDROP);
+            beginTexture(graphics);
+            ResourceLocation day = ui.scope().dayTexture();
+            graphics.blit(day, -326, -272, 652, 544, 248, 334, 528, 356, 1024, 1024);
+            for (var lamp : LAMPS) {
+                graphics.blit(day, lamp.x - 70, lamp.y - 70, 140, 140,
+                        lamp.u - 50, lamp.v - 50, 100, 100, 1024, 1024);
+            }
+            ResourceLocation overlay = ui.scope().overlayTexture();
+            if (overlay != null) {
+                int zoom = LauncherClientState.zoomIndex();
+                int last = spec.zoomLevels().size() - 1;
+                for (var lamp : LAMPS) {
+                    if (lit(lamp, view, thermal, zoom, last)) {
+                        graphics.blit(overlay, lamp.x - 77, lamp.y - 77, 154, 154,
+                                lamp.u - 55, lamp.v - 55, 110, 110, 1024, 1024);
+                    }
+                }
+            }
+            // 只保留游戏中已有的不可用提示，不把普通提示冒充设备故障灯。
+            if (!view.canFire()) {
+                Component warning = Component.translatable("hud.rvp_gadget.too_close");
+                pose.pushPose();
+                pose.scale(2, 2, 1);
+                graphics.drawCenteredString(font, warning, 0, h / 2 + 6, TEXT_WARN);
+                pose.popPose();
+            }
+        } finally {
+            pose.popPose();
         }
-        int margin = Math.max(1, (height - winH) / 2);
-        int topY = Math.max(2, (margin - 8) / 2);
-        int bottomY = height - margin + Math.max(2, (margin - 8) / 2);
-        drawStatusHud(graphics, font, player, spec, view, 14, width - 14, topY, bottomY);
-        drawStateIcons(graphics, spec, view, ui.scope().overlayTexture(), thermal, width, height, margin);
+        drawContacts(graphics, height, SEARCH_WHITE, (x, y) ->
+                Math.abs(x - midX) <= (CluLayout.HALF_W - 12) * scale
+                        && Math.abs(y - midY) <= (CluLayout.HALF_H - 12) * scale);
+        if (ui.lock() != null && ui.lock().brackets() != null) {
+            drawBrackets(graphics, ui.lock().brackets(), midX, midY, scale, view);
+        }
+        // 左下角灯圈以外留白，窄屏按可用宽度等比收缩。
+        String[] lines = hints(spec).split("   ");
+        int longest = 1;
+        for (String s : lines) longest = Math.max(longest, font.width(s));
+        float free = midX - 344 * scale - 9;
+        float k = Math.min(1, Math.min(free / longest, (midY - 252 * scale - 8) / (12 * lines.length)));
+        if (k <= 0) return;
+        pose.pushPose();
+        try {
+            pose.translate(6, height - 6 - 12 * lines.length * k, 0);
+            pose.scale(k, k, 1);
+            for (int i = 0; i < lines.length; i++) graphics.drawString(font, lines[i], 0, 12 * i, TEXT_DIM);
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    /** 仅映射已有游戏状态。电池、自检和故障类灯位保留暗图。 */
+    private static boolean lit(CluLayout.Lamp lamp, LockView view, boolean thermal, int zoom, int last) {
+        return switch (lamp) {
+            case DAY -> !thermal && zoom == 0;
+            case WIDE -> zoom > 0 && zoom < last;
+            case NARROW -> last > 0 && zoom == last;
+            case FILTER -> thermal;
+            case SEEK -> view.tracking();
+            case TOP -> view.mode() != null && "top".equals(view.mode().id());
+            case DIRECT -> view.mode() != null && "direct".equals(view.mode().id());
+            case EMPTY -> !view.loaded();
+            default -> false;
+        };
     }
 
     /** 毒刺：MCHR stinger.png 圆窗按屏幕短边 94% 放大，圆窗中心严格对齐屏幕中心。 */
     private static void drawSeekerScope(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
-                                        LauncherSpec.UiSpec ui, int width, int height) {
-        LockView view = lockView(player, spec);
+                                        LauncherSpec.UiSpec ui, int width, int height, float partial) {
+        LockView view = lockView(player, spec, partial);
         double windowDiameter = Math.min(width, height) * 0.94D;
         double canvasSize = windowDiameter * STINGER_TEX / (2.0D * STINGER_CIRCLE_R);
         int drawSize = (int) Math.round(canvasSize);
@@ -172,70 +214,83 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         if (drawBottom < height) {
             graphics.fill(0, drawBottom, width, height, BACKDROP);
         }
-        graphics.blit(ui.scope().dayTexture(), drawLeft, drawTop, drawSize, drawSize,
-                0.0F, 0.0F, (int) STINGER_TEX, (int) STINGER_TEX, (int) STINGER_TEX, (int) STINGER_TEX);
+        beginTexture(graphics);
+        // 只跳过原图中心的锯齿圆环（含四个刻度），四块共享像素边界、保持外圈与读数不变。
+        var tex = ui.scope().dayTexture();
+        int x0 = drawLeft + Math.round(drawSize * 840 / STINGER_TEX);
+        int x1 = drawLeft + Math.round(drawSize * 1208 / STINGER_TEX);
+        int y0 = drawTop + Math.round(drawSize * 882 / STINGER_TEX);
+        int y1 = drawTop + Math.round(drawSize * 1250 / STINGER_TEX);
+        graphics.blit(tex, drawLeft, drawTop, drawSize, y0 - drawTop, 0, 0, 2048, 882, 2048, 2048);
+        graphics.blit(tex, drawLeft, y1, drawSize, drawBottom - y1, 0, 1250, 2048, 798, 2048, 2048);
+        graphics.blit(tex, drawLeft, y0, x0 - drawLeft, y1 - y0, 0, 882, 840, 368, 2048, 2048);
+        graphics.blit(tex, x1, y0, drawRight - x1, y1 - y0, 1208, 882, 840, 368, 2048, 2048);
+        drawSightRing(graphics, width * 0.5F, height * 0.5F, (float) windowDiameter);
 
         float aperture = (float) (windowDiameter * 0.5D) - 3.0F;
-        drawContacts(graphics, height, (x, y) -> {
+        drawContacts(graphics, height, CONTACT_GREEN, (x, y) -> {
             double dx = x - cx;
             double dy = y - cy;
             return dx * dx + dy * dy <= (double) aperture * aperture;
         });
         if (ui.lock() != null && ui.lock().seeker() != null) {
-            drawSeekerLock(graphics, font, player, ui.lock().seeker(), view, cx, cy);
+            drawSeekerLock(graphics, font, player, ui.lock().seeker(), view, cx, cy, partial, (float) (windowDiameter / 338.4D));
         }
-        drawStatusHud(graphics, font, player, spec, view, 14, width - 14, 10, height - 18);
+        drawStatusHud(graphics, font, player, spec, view, width, height);
     }
 
-    /** MCHR javelin2.png 状态图标：缩小后排在底栏右侧（每个约 10~26 GUI 像素），不与按键提示重叠。 */
-    private static void drawStateIcons(GuiGraphics graphics, LauncherSpec spec, LockView view,
-                                       @Nullable ResourceLocation overlay, boolean thermal,
-                                       int width, int height, int margin) {
-        if (overlay == null) {
-            return;
-        }
-        List<int[]> icons = new ArrayList<>();
-        icons.add(thermal ? new int[]{768, 562, 890, 694} : new int[]{247, 211, 380, 350});
-        int zoomIndex = LauncherClientState.zoomIndex();
-        if (zoomIndex == 0) {
-            icons.add(new int[]{387, 211, 510, 350});
-        }
-        if (zoomIndex == spec.zoomLevels().size() - 1) {
-            icons.add(new int[]{511, 211, 645, 350});
-        }
-        if (view.tracking()) {
-            icons.add(new int[]{643, 211, 775, 350});
-        }
-        if (view.mode() != null) {
-            if ("top".equals(view.mode().id())) {
-                icons.add(new int[]{768, 340, 890, 455});
-            } else if ("direct".equals(view.mode().id())) {
-                icons.add(new int[]{768, 456, 890, 565});
-            }
-        }
-        if (!view.canFire()) {
-            icons.add(new int[]{379, 670, 511, 810});
-        }
-        if (!view.loaded()) {
-            icons.add(new int[]{512, 670, 645, 810});
-        }
-        if (!view.locked()) {
-            icons.add(new int[]{646, 670, 776, 810});
-        }
-        int iconSize = Math.max(10, Math.min(26, Math.round(margin * 0.68F)));
-        int gap = Math.max(2, iconSize / 6);
-        int total = icons.size() * iconSize + (icons.size() - 1) * gap;
-        int x = width - 14 - total;
-        int y = height - margin + (margin - iconSize) / 2;
-        for (int[] rect : icons) {
-            graphics.blit(overlay, x, y, iconSize, iconSize,
-                    rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1], 1024, 1024);
-            x += iconSize + gap;
-        }
+    /** 横幅只采样中间正方形，镜外补黑，不把横幅拉成屏幕宽高比。 */
+    private static void drawOptic(GuiGraphics g, Font font, LocalPlayer player, LauncherSpec spec,
+                                  int width, int height, float partial) {
+        int size = Math.round(Math.min(width, height) * 0.94F);
+        int x = (width - size) / 2, y = (height - size) / 2;
+        g.fill(0, 0, width, y, BACKDROP);
+        g.fill(0, y + size, width, height, BACKDROP);
+        g.fill(0, y, x, y + size, BACKDROP);
+        g.fill(x + size, y, width, y + size, BACKDROP);
+        beginTexture(g);
+        g.blit(spec.ui().scope().dayTexture(), x, y, size, size, 768, 0, 512, 512, 2048, 512);
+        drawStatusHud(g, font, player, spec, lockView(player, spec, partial), width, height);
     }
 
-    /** EODAS 风格敌我目标标记：友军 16 边空心圆，敌军 4 边菱形；线框始终绿色，与 RVP_InfraredContactOverlay 一致。 */
-    private static void drawContacts(GuiGraphics graphics, int guiHeight, Clip clip) {
+    /** 按物理像素设线宽，内外各一像素渐隐，避免 GUI 缩放使圆环变成实心粗线。 */
+    private static void drawSightRing(GuiGraphics g, float cx, float cy, float diameter) {
+        beginTexture(g);
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        Matrix4f mat = new Matrix4f(g.pose().last().pose()).translate(cx, cy, 0);
+        float pixel = (float) (1 / Minecraft.getInstance().getWindow().getGuiScale());
+        float r = diameter * (158 / 896F);
+        float half = Math.max(0.55F * pixel, diameter * 0.00082F);
+        int ink = 0xA9081016;
+        BufferBuilder b = Tesselator.getInstance().getBuilder();
+        b.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        float x = 1, y = 0;
+        for (int i = 1; i <= 192; i++) {
+            double rad = i * Math.PI / 96;
+            float u = (float) Math.cos(rad), v = (float) Math.sin(rad);
+            arc(b, mat, x, y, u, v, r - half - pixel, r - half, ink & 0xFFFFFF, ink);
+            arc(b, mat, x, y, u, v, r - half, r + half, ink, ink);
+            arc(b, mat, x, y, u, v, r + half, r + half + pixel, ink, ink & 0xFFFFFF);
+            x = u;
+            y = v;
+        }
+        for (int sign : new int[]{-1, 1}) {
+            rect(b, mat, -half, sign * r, half, sign * r * 1.075F, ink);
+            rect(b, mat, sign * r, -half, sign * r * 1.075F, half, ink);
+        }
+        rect(b, mat, -2 * half, -2 * half, 2 * half, 2 * half, ink);
+        BufferUploader.drawWithShader(b.end());
+    }
+
+    private static void arc(BufferBuilder b, Matrix4f m, float x, float y, float u, float v,
+                            float lo, float hi, int inner, int outer) {
+        b.vertex(m, x * lo, y * lo, 0).color(inner).endVertex();
+        b.vertex(m, u * lo, v * lo, 0).color(inner).endVertex();
+        b.vertex(m, u * hi, v * hi, 0).color(outer).endVertex();
+        b.vertex(m, x * hi, y * hi, 0).color(outer).endVertex();
+    }
+
+    private static void drawContacts(GuiGraphics graphics, int guiHeight, int color, Clip clip) {
         List<LauncherClientState.ContactMarker> contacts = LauncherClientState.contacts();
         if (contacts.isEmpty()) {
             return;
@@ -250,7 +305,7 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             if (!clip.contains(marker.x(), marker.y())) {
                 continue;
             }
-            polygon(builder, pose, (float) marker.x(), (float) marker.y(), radius, marker.friendly() ? 16 : 4);
+            polygon(builder, pose, (float) marker.x(), (float) marker.y(), radius, marker.friendly() ? 16 : 4, color);
         }
         var mesh = builder.endOrDiscardIfEmpty();
         if (mesh != null) {
@@ -258,69 +313,75 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
         }
     }
 
-    private static void polygon(BufferBuilder builder, Matrix4f pose, float x, float y, float radius, int sides) {
+    private static void polygon(BufferBuilder builder, Matrix4f pose, float x, float y, float radius, int sides, int color) {
         float lastX = x + radius;
         float lastY = y;
         for (int i = 1; i <= sides; i++) {
             double angle = 2.0 * Math.PI * i / sides;
             float nextX = x + (float) Math.cos(angle) * radius;
             float nextY = y + (float) Math.sin(angle) * radius;
-            line(builder, pose, lastX, lastY, nextX, nextY);
+            line(builder, pose, lastX, lastY, nextX, nextY, color);
             lastX = nextX;
             lastY = nextY;
         }
     }
 
-    private static void line(BufferBuilder builder, Matrix4f pose, float x1, float y1, float x2, float y2) {
-        builder.vertex(pose, x1, y1, 0).color(CONTACT_GREEN).endVertex();
-        builder.vertex(pose, x2, y2, 0).color(CONTACT_GREEN).endVertex();
+    private static void line(BufferBuilder builder, Matrix4f pose, float x1, float y1, float x2, float y2, int color) {
+        builder.vertex(pose, x1, y1, 0).color(color).endVertex();
+        builder.vertex(pose, x2, y2, 0).color(color).endVertex();
     }
 
-    /**
-     * 标枪四角锁定框：夹在镜片窗口内，随锁定进度从 max 半宽/半高收紧到目标屏幕包围盒尺寸；
-     * 进度过半绘制贯穿窗口的跟踪十字线；追踪期按 blinkTicks 闪烁，锁定后常亮并切 lockedColor。
-     */
-    private static void drawBrackets(GuiGraphics graphics, LocalPlayer player, LauncherSpec.Brackets brackets,
-                                     int left, int top, int right, int bottom, LockView view) {
-        int centerX = (left + right) / 2;
-        int centerY = (top + bottom) / 2;
-        double cx = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenX() : centerX;
-        double cy = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenY() : centerY;
-        double inset = 18.0D;
-        double sx = Mth.clamp(cx, left + inset, right - inset);
-        double sy = Mth.clamp(cy, top + inset, bottom - inset);
-        int thickness = brackets.lineWidth();
-        int color = view.locked() ? brackets.lockedColor() : brackets.color();
-        if (view.progress() >= brackets.crosshairFrom()) {
-            int crossColor = (color & 0x00FFFFFF) | 0x99000000;
-            int lineY = (int) Math.round(sy);
-            int lineX = (int) Math.round(sx);
-            graphics.fill(left, lineY, right, lineY + thickness, crossColor);
-            graphics.fill(lineX, top, lineX + thickness, bottom, crossColor);
+    /** 在设计画布上一次提交亚 GUI 像素的四边形，避免整数 fill 在高 GUI 缩放下变粗。 */
+    private static void drawBrackets(GuiGraphics graphics, LauncherSpec.Brackets spec, float midX,
+                                     float midY, float scale, LockView view) {
+        boolean valid = view.tracking() && LauncherClientState.lockScreenValid();
+        double x = valid ? (LauncherClientState.lockScreenX() - midX) / scale : 0;
+        double y = valid ? (LauncherClientState.lockScreenY() - midY) / scale : 0;
+        if (Math.abs(x) > CluLayout.HALF_W || Math.abs(y) > CluLayout.HALF_H) return;
+        boolean box = valid && LauncherClientState.lockBoxValid();
+        double halfW = box ? Math.abs(LauncherClientState.lockBoxX() - LauncherClientState.lockScreenX()) / scale : 0;
+        double halfH = box ? Math.abs(LauncherClientState.lockBoxY() - LauncherClientState.lockScreenY()) / scale : 0;
+        var frame = CluLayout.frame(x, y, halfW, halfH, view.progress(),
+                spec.minHalfWidth(), spec.minHalfHeight(), spec.maxHalfWidth(), spec.maxHalfHeight());
+        var window = Minecraft.getInstance().getWindow();
+        double halfStroke = 0.5 * CluLayout.stroke(spec.lineWidth(), window.getWidth(), window.getHeight());
+        int color = view.locked() ? spec.lockedColor() : SEARCH_WHITE;
+        double cornerW = Math.min(frame.halfWidth(), spec.cornerWidth() * CluLayout.UNIT);
+        double cornerH = Math.min(frame.halfHeight(), spec.cornerHeight() * CluLayout.UNIT);
+        graphics.flush();
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        Matrix4f matrix = new Matrix4f(graphics.pose().last().pose()).translate(midX, midY, 0).scale(scale, scale, 1);
+        BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+        buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+        double cx = frame.x(), cy = frame.y();
+        // 搜索时白线延伸到框边，进度过半后贯穿窗口。无目标时保持可见，不按刻闪烁。
+        boolean cross = view.progress() >= spec.crosshairFrom();
+        for (int a = -1; a <= 1; a += 2) {
+            double edge = cx + a * frame.halfWidth();
+            rect(buffer, matrix, a * (CluLayout.HALF_W - 3), cy - halfStroke, cross ? cx : edge,
+                    cy + halfStroke, color);
+            rect(buffer, matrix, cx - halfStroke, a * (CluLayout.HALF_H - 3), cx + halfStroke,
+                    cross ? cy : cy + a * frame.halfHeight(), color);
+            for (int b = -1; b <= 1; b += 2) {
+                double row = cy + b * frame.halfHeight();
+                rect(buffer, matrix, edge + a * halfStroke, row - halfStroke,
+                        edge - a * cornerW, row + halfStroke, color);
+                rect(buffer, matrix, edge - halfStroke, row, edge + halfStroke, row - b * cornerH, color);
+            }
         }
-        if (!view.locked() && brackets.blinkTicks() > 0
-                && (player.tickCount % (brackets.blinkTicks() * 2)) < brackets.blinkTicks()) {
-            return;
-        }
-        double bx = LauncherClientState.lockBoxValid() ? LauncherClientState.lockBoxX() : cx - 65.0D;
-        double by = LauncherClientState.lockBoxValid() ? LauncherClientState.lockBoxY() : cy + 50.0D;
-        double dx = Math.abs(cx - bx);
-        double dy = Math.abs(cy - by);
-        double remain = 1.0D - Mth.clamp(view.progress(), 0.0F, 1.0F);
-        dx = Mth.clamp(dx, brackets.minHalfWidth(), brackets.maxHalfWidth());
-        dy = Mth.clamp(dy, brackets.minHalfHeight(), brackets.maxHalfHeight());
-        dx += (brackets.maxHalfWidth() - dx) * remain;
-        dy += (brackets.maxHalfHeight() - dy) * remain;
-        double lx = brackets.cornerWidth();
-        double ly = brackets.cornerHeight();
-        segment(graphics, sx - dx, sy - dy + ly, sx - dx, sy - dy, thickness, color);
-        segment(graphics, sx - dx, sy - dy, sx - dx + lx, sy - dy, thickness, color);
-        segment(graphics, sx + dx, sy - dy + ly, sx + dx, sy - dy, thickness, color);
-        segment(graphics, sx + dx, sy - dy, sx + dx - lx, sy - dy, thickness, color);
-        segment(graphics, sx - dx, sy + dy - ly, sx - dx, sy + dy, thickness, color);
-        segment(graphics, sx - dx, sy + dy, sx - dx + lx, sy + dy, thickness, color);
-        segment(graphics, sx + dx, sy + dy - ly, sx + dx, sy + dy, thickness, color);
-        segment(graphics, sx + dx, sy + dy, sx + dx - lx, sy + dy, thickness, color);
+        BufferUploader.drawWithShader(buffer.end());
+    }
+
+    private static void rect(BufferBuilder buffer, Matrix4f matrix, double x1, double y1,
+                             double x2, double y2, int color) {
+        float l = (float) Math.min(x1, x2), r = (float) Math.max(x1, x2);
+        float t = (float) Math.min(y1, y2), b = (float) Math.max(y1, y2);
+        buffer.vertex(matrix, l, t, 0).color(color).endVertex();
+        buffer.vertex(matrix, l, b, 0).color(color).endVertex();
+        buffer.vertex(matrix, r, b, 0).color(color).endVertex();
+        buffer.vertex(matrix, r, t, 0).color(color).endVertex();
     }
 
     /**
@@ -328,25 +389,26 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
      * 半径随平滑进度从 maxRadius(15) 收缩到 progressRadius(8)，白色透明度呼吸；锁定后在目标屏幕位置画锁定红圈并闪烁。
      */
     private static void drawSeekerLock(GuiGraphics graphics, Font font, LocalPlayer player,
-                                       LauncherSpec.SeekerCircle seeker, LockView view, int centerX, int centerY) {
+                                       LauncherSpec.SeekerCircle seeker, LockView view, int centerX, int centerY,
+                                       float partial, float displayScale) {
         if (view.locked()) {
             double tx = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenX() : centerX;
             double ty = LauncherClientState.lockScreenValid() ? LauncherClientState.lockScreenY() : centerY;
-            float wave = (float) Math.sin(player.tickCount / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
+            float wave = (float) Math.sin((player.tickCount + partial) / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
             int alpha = wave > 0.0F ? 0xCC : 0xFF;
             int color = (seeker.lockedColor() & 0x00FFFFFF) | (alpha << 24);
-            drawRing(graphics, tx, ty, (float) seeker.lockedRadius(), (float) seeker.thickness(), color);
+            drawRing(graphics, tx, ty, (float) seeker.lockedRadius() * displayScale, (float) seeker.thickness(), color);
         } else if (view.tracking()) {
-            float scale = LauncherClientState.irBracketScale();
+            float scale = LauncherClientState.irBracketScale(partial);
             float shrink = Mth.clamp((scale - IR_BRACKET_LOCKED_SCALE)
                     / (IR_BRACKET_MAX_SCALE - IR_BRACKET_LOCKED_SCALE), 0.0F, 1.0F);
             float radius = Mth.lerp(shrink, (float) seeker.progressRadius(), (float) seeker.maxRadius());
-            float pulse = 0.4F + 0.2F * (float) Math.sin(player.tickCount / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
+            float pulse = 0.4F + 0.2F * (float) Math.sin((player.tickCount + partial) / (seeker.pulsePeriodTicks() / 2.0D) * Math.PI);
             int alpha = Mth.clamp(Math.round(pulse * 255.0F), 0, 255);
             int color = (seeker.color() & 0x00FFFFFF) | (alpha << 24);
-            drawRing(graphics, centerX, centerY, radius, (float) seeker.thickness(), color);
+            drawRing(graphics, centerX, centerY, radius * displayScale, (float) seeker.thickness(), color);
             Component acquiring = Component.translatable("hud.rvp_gadget.acquiring");
-            graphics.drawString(font, acquiring, centerX - font.width(acquiring) / 2, centerY + 18, 0xFFFFFFFF, true);
+            graphics.drawString(font, acquiring, centerX - font.width(acquiring) / 2, centerY + Math.round(18 * displayScale), 0xFFFFFFFF, true);
         }
     }
 
@@ -363,12 +425,14 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
     }
 
     private static void drawStatusHud(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
-                                      LockView view, int leftX, int rightX, int topY, int bottomY) {
+                                      LockView view, int width, int height) {
         String weaponName = player.getMainHandItem().getHoverName().getString();
         String modeName = view.mode() == null ? "" : Component.translatable(view.mode().nameKey()).getString();
         String zoom = String.format(Locale.ROOT, "x%.1f", spec.zoomLevels().get(LauncherClientState.zoomIndex()));
         String header = modeName.isEmpty() ? weaponName + "  |  " + zoom : weaponName + "  |  " + modeName + "  |  " + zoom;
-        graphics.drawString(font, header, leftX, topY, TEXT_ACCENT, true);
+        if (LauncherClientState.thermalOn()) {
+            header += "  |  " + Component.translatable("hud.rvp_gadget.hint_thermal").getString();
+        }
 
         String status;
         int statusColor;
@@ -376,6 +440,9 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             int pct = (int) Math.round(LauncherClientState.reloadProgress() * 100.0D);
             status = Component.translatable("hud.rvp_gadget.reloading").getString() + " " + pct + "%";
             statusColor = TEXT_WARN;
+        } else if (view.mode() != null && view.mode().laserDesignator()) {
+            status = Component.translatable("hud.rvp_gadget.designating").getString();
+            statusColor = TEXT_ACCENT;
         } else if (!view.loaded()) {
             status = Component.translatable("hud.rvp_gadget.empty").getString();
             statusColor = TEXT_WARN;
@@ -398,16 +465,29 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             status = status + "  |  " + Component.translatable("hud.rvp_gadget.too_close").getString();
             statusColor = TEXT_ALERT;
         }
-        graphics.drawString(font, status, rightX - font.width(status), topY, statusColor, true);
+        // 以视口统一换算边距、字号和键位提示，长名称与状态各自保留间隔。
+        String keys = hints(spec);
+        float scale = Math.min(width / 760F, height / 428F);
+        scale = Math.min(scale, width / (float) (36 + Math.max(font.width(header) + font.width(status), font.width(keys))));
+        var pose = graphics.pose();
+        pose.pushPose();
+        try {
+            pose.scale(scale, scale, 1);
+            graphics.drawString(font, header, 12, 10, TEXT_ACCENT, true);
+            graphics.drawString(font, status, (int) (width / scale) - 12 - font.width(status), 10, statusColor, true);
+            graphics.drawString(font, keys, 12, (int) (height / scale) - 19, TEXT_DIM, true);
+        } finally {
+            pose.popPose();
+        }
+    }
 
+    private static String hints(LauncherSpec spec) {
         StringBuilder hints = new StringBuilder();
         appendHint(hints, LauncherKeyMappings.THERMAL, "hud.rvp_gadget.hint_thermal", spec.thermalAvailable());
         appendHint(hints, LauncherKeyMappings.ZOOM, "hud.rvp_gadget.hint_zoom", spec.zoomLevels().size() > 1);
         appendHint(hints, LauncherKeyMappings.MODE, "hud.rvp_gadget.hint_mode", spec.fireModes().size() > 1);
         appendHint(hints, LauncherKeyMappings.RELOAD, "hud.rvp_gadget.hint_reload", true);
-        if (hints.length() > 0) {
-            graphics.drawString(font, hints.toString(), leftX, bottomY, TEXT_DIM, true);
-        }
+        return hints.toString();
     }
 
     private static void appendHint(StringBuilder builder, KeyMapping key, String labelKey, boolean condition) {
@@ -421,24 +501,11 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
                 .append(Component.translatable(labelKey).getString());
     }
 
-    private static void segment(GuiGraphics graphics, double x1, double y1, double x2, double y2,
-                                int thickness, int color) {
-        int ax = (int) Math.round(Math.min(x1, x2));
-        int ay = (int) Math.round(Math.min(y1, y2));
-        int bx = (int) Math.round(Math.max(x1, x2));
-        int by = (int) Math.round(Math.max(y1, y2));
-        if (ax == bx) {
-            graphics.fill(ax, ay, ax + thickness, by + thickness, color);
-        } else {
-            graphics.fill(ax, ay, bx + thickness, ay + thickness, color);
-        }
-    }
-
-    private static LockView lockView(LocalPlayer player, LauncherSpec spec) {
+    private static LockView lockView(LocalPlayer player, LauncherSpec spec, float partial) {
         LauncherSeeker.Result result = LauncherClientState.lockResult();
         boolean hasTarget = result.target() != null;
         boolean tracking = hasTarget && result.state() != null;
-        float progress = tracking ? Mth.clamp(result.progress(), 0.0F, 1.0F) : 0.0F;
+        float progress = tracking ? Mth.clamp(LauncherClientState.lockProgress(partial), 0.0F, 1.0F) : 0.0F;
         LauncherSpec.FireMode mode = spec.mode(LauncherClientState.mode());
         if (mode == null) {
             mode = spec.defaultFireMode();

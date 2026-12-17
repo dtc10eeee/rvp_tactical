@@ -20,6 +20,7 @@ public record LauncherSpec(
         boolean thermalDefaultOn,
         boolean lockRequired,
         List<String> lockTargets,
+        HipFire hipFire,
         Vec3 muzzleOffset,
         Backblast backblast,
         AnimationSpec animations,
@@ -30,15 +31,37 @@ public record LauncherSpec(
     /** 毒刺：MCHR stinger.png 圆形镜片居中放大 + RVP 红外缩圈锁定。 */
     public static final String LAYOUT_SEEKER = "seeker";
 
+    /** 2048×512 横幅，正中 512×512 是独立的圆形瞄具。 */
+    public static final String LAYOUT_OPTIC = "optic";
+
     public LauncherSpec {
         fireModes = fireModes == null ? List.of() : List.copyOf(fireModes);
         zoomLevels = zoomLevels == null ? List.of(1.0D) : List.copyOf(zoomLevels);
         lockTargets = lockTargets == null ? List.of() : List.copyOf(lockTargets);
     }
 
-    public record FireMode(String id, String nameKey, ResourceLocation weapon, double minRange) {
+    /** laserDesignator 只为此模式发布玩家瞄准信号，是否需要锁定由 lock.required 决定。 */
+    public record FireMode(String id, String nameKey, ResourceLocation weapon, double minRange, boolean laserDesignator) {
+        public FireMode(String id, String nameKey, ResourceLocation weapon, double minRange) {
+            this(id, nameKey, weapon, minRange, false);
+        }
+
         public FireMode(String id, String nameKey, ResourceLocation weapon) {
             this(id, nameKey, weapon, 0.0D);
+        }
+    }
+
+    /** 腰射角度（度）。静止基础值与水平移动、腾空两项额外惩罚独立叠加。 */
+    public record HipFire(double base, double movement, double airborne) {
+        /** 默认散布，服务端与 HUD 共用配置。 */
+        public static final HipFire DEFAULT = new HipFire(3.2, 3.6, 5.5);
+        /** 水平速度按格/刻计算，普通步行已接近最大移动惩罚。 */
+        public double spread(double speed, boolean grounded) {
+            return base + movement * Math.min(1, Math.max(0, speed / 0.22)) + (grounded ? 0 : airborne);
+        }
+        /** 投影到当前竖直视角，十字的内沿代表散布外缘。 */
+        public double radius(double degrees, double fov, double height) {
+            return height * 0.5 * Math.tan(Math.toRadians(degrees)) / Math.tan(Math.toRadians(fov * 0.5));
         }
     }
 

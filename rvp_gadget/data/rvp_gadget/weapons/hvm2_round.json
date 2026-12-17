@@ -1,0 +1,174 @@
+{
+  "description_CN": "激光架束制导，单发装填。动力段持续4秒，分离后三枚弹头散开并旋转。基础直击伤害从50线性增加，512米达到600。",
+  "type": "rvp:missile",
+  "name": "HVM-2 Starstreak",
+  "show_msl_indicator": true,
+  "shoot_interval": 1000,
+  "max_capacity": 1,
+  "reload": {
+    "time": 160,
+    "ammo": "rvp_gadget:ammo_hvm2"
+  },
+  "fire_data": {
+    "spread": 0,
+    "fire_mode": "FULL_AUTO",
+    "require_lock": false
+  },
+  "projectile_data": {
+    "collision_box_size": 0.7,
+    "velocity": 0.5,
+    "has_rocket_engine": true,
+    "mass": 51,
+    "fuel_mass": 19.6,
+    "thrust": 17.9619468,
+    "motor_burn_time": 80,
+    "drag_coefficient": 0.0001,
+    "rvp_induced_drag": 5e-05,
+    "rotate_to_motion": true,
+    "max_speed": 5.5,
+    "self_destruct_distance": 1500,
+    "self_destruct_explode": true,
+    "turning_factor": {
+      "[[1,inf]]": 0.1
+    },
+    "rvp_aero_steering": true,
+    "rvp_attack_angle_limit_deg": 60,
+    "rvp_maxg": 30,
+    "rvp_turn_rate_limit": 2.0
+  },
+  "fuse_data": {
+    "entity_collision_safe_tick": 0,
+    "proximity_fuse_height": 20,
+    "proximity_fuse_tick": 20,
+    "delay_tick": 0,
+    "proximity_radius": 5.0,
+    "proximity_fuse_require_radar_lock": true,
+    "detonate_on_life_end": false
+  },
+  "guidance_data": {
+    "datalink_limit": 4,
+    "guidance_type": "LBR",
+    "guidance_tick_range": "[[5,inf]]",
+    "max_guidance_angle": 80,
+    "predict_target_pos": true,
+    "enable_inertial_guidance": true,
+    "guidance_target_distance_range": "[[0,4500]]"
+  },
+  "effects_data": {
+    "trajectory_particle": "none",
+    "impact_particle": "minecraft:block",
+    "explosion_particle": "minecraft:explosion_emitter",
+    "missile_native_trail_enabled": false
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "damage": 150,
+      "radius": 4,
+      "proximity_fuze": true,
+      "proximity_radius": 10.0,
+      "destroy_block": true,
+      "explosion_damage_factor": {
+        "player": 0.1667,
+        "living": 0.1667,
+        "vehicles": {
+          "ywzj_vehicle:wheeled_vehicle": 3.0
+        }
+      }
+    }
+  },
+  "collision_data": {
+    "direct_damage": 600,
+    "direct_damage_factor": {
+      "vehicle_default": 1.0
+    },
+    "damage_decay": [
+      {
+        "domain": "distance",
+        "type": "linear",
+        "start_distance": 0,
+        "end_distance": 512,
+        "start_factor": 0.08333333333333333,
+        "end_factor": 1.0
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 30,
+        "end_distance": 45,
+        "start_factor": 0.9,
+        "end_factor": 0.8
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 45,
+        "end_distance": 60,
+        "start_factor": 0.8,
+        "end_factor": 0.6
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 60,
+        "end_distance": 65,
+        "start_factor": 0.6,
+        "end_factor": 0.5
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 65,
+        "end_distance": 70,
+        "start_factor": 0.5,
+        "end_factor": 0.35
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 70,
+        "end_distance": 75,
+        "start_factor": 0.35,
+        "end_factor": 0.2
+      },
+      {
+        "domain": "angle",
+        "type": "linear",
+        "start_distance": 75,
+        "end_distance": 81,
+        "start_factor": 0.2,
+        "end_factor": 0.1
+      }
+    ]
+  },
+  "name_CN": "HVM-2 星痕",
+  "submunition_data": {
+    "releases": [
+      {
+        "triggers": [
+          "in_flight"
+        ],
+        "delay_tick": 80,
+        "release_events": 1,
+        "parent_action": "continue",
+        "payloads": [
+          {
+            "kind": "rvp_weapon",
+            "weapon_id": "rvp_gadget:hvm2_booster",
+            "count": 1,
+            "inherit_parent_velocity": true,
+            "inherit_vehicle_velocity": false,
+            "velocity_scale": 1.0,
+            "spread": {
+              "mode": "box",
+              "canister_diff": 0,
+              "box_spread": 0
+            },
+            "suppress_explosion": false,
+            "allow_submunition": false
+          }
+        ]
+      }
+    ]
+  }
+}

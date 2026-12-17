@@ -4,6 +4,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
@@ -13,6 +14,11 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 public final class EquipmentClientEvents {
 
     private EquipmentClientEvents() {}
+
+    @SubscribeEvent
+    public static void onModels(net.minecraftforge.client.event.ModelEvent.ModifyBakingResult event) {
+        PassengerItemModel.register(event);
+    }
 
     @SubscribeEvent
     public static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
@@ -26,6 +32,9 @@ public final class EquipmentClientEvents {
 
     @SubscribeEvent
     public static void onRegisterOverlays(RegisterGuiOverlaysEvent event) {
-        event.registerAboveAll("rvp_gadget_launcher_scope", LauncherScopeOverlay.INSTANCE);
+        // 母包命中展板位于 CHAT_PANEL 前，镜片必须在它及其文字、玻璃背景之前一次画完。
+        event.registerBelow(VanillaGuiOverlay.HOTBAR.id(), "rvp_gadget_launcher_scope", LauncherScopeOverlay.INSTANCE);
+        event.registerAbove(VanillaGuiOverlay.CROSSHAIR.id(), "hip_fire", HipFireReticle.INSTANCE);
+        event.registerAbove(VanillaGuiOverlay.HOTBAR.id(), "equipment_status", EquipmentStatusOverlay.INSTANCE);
     }
 }

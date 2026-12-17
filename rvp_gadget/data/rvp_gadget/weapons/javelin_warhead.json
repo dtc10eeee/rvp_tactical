@@ -46,7 +46,7 @@
         "end_factor": 0.2
       }
     ],
-    "direct_damage": 550.0,
+    "direct_damage": 400,
     "direct_damage_factor": {
       "vehicle_default": 1.0,
       "vehicles": {

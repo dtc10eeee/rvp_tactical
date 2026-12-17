@@ -16,7 +16,8 @@ public final class S2CLauncherState {
         FIRE,
         RELOAD_START,
         RELOAD_DONE,
-        MODE_CHANGED
+        MODE_CHANGED,
+        HIP_FIRE
     }
 
     private final Kind kind;

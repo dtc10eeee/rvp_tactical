@@ -20,6 +20,13 @@ public final class LauncherKeyMappings {
 
     private LauncherKeyMappings() {}
 
+    static void discardClicks() {
+        while (ZOOM.consumeClick()) {}
+        while (MODE.consumeClick()) {}
+        while (THERMAL.consumeClick()) {}
+        while (RELOAD.consumeClick()) {}
+    }
+
     public static void register(RegisterKeyMappingsEvent event) {
         event.register(ZOOM);
         event.register(MODE);

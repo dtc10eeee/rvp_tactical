@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "kind": "launcher",
+  "cooldown_ticks": 5,
+  "rvp_weapon": "rvp_gadget:pzf3_round",
+  "launcher": {
+    "fire_modes": [
+      {
+        "id": "rocket",
+        "name_key": "equipment.rvp_gadget.pzf3.mode.rocket",
+        "rvp_weapon": "rvp_gadget:pzf3_round",
+        "laser_designator": false
+      }
+    ],
+    "default_mode": "rocket",
+    "magazine_size": 1,
+    "reload_ticks": 120,
+    "fire_interval_ticks": 10,
+    "prepare_ticks": 4,
+    "ammo_item": "rvp_gadget:ammo_pzf3",
+    "zoom_levels": [
+      4
+    ],
+    "default_zoom_index": 0,
+    "thermal": {
+      "available": false,
+      "default_on": false
+    },
+    "lock": {
+      "required": false
+    },
+    "hip_fire": {
+      "base": 3.2,
+      "movement": 3.6,
+      "airborne": 5.5
+    },
+    "muzzle_offset": [
+      0.22,
+      -0.12,
+      0.45
+    ],
+    "backblast": {
+      "enabled": true,
+      "length": 3.0,
+      "damage": 0.0,
+      "particle_count": 24
+    },
+    "animations": {
+      "clips": {
+        "idle": "animation.pzf3.idle",
+        "equip": "animation.pzf3.equip",
+        "aim_in": "animation.pzf3.aim_in",
+        "aim_out": "animation.pzf3.aim_out",
+        "fire": "animation.pzf3.fire",
+        "reload": "animation.pzf3.reload",
+        "holster": "animation.pzf3.holster"
+      },
+      "events": {
+        "scope_ready": 0.3528,
+        "launch": 0.05,
+        "reload_insert": 2.16,
+        "reload_complete": 6.0
+      }
+    },
+    "ui": {
+      "scope": {
+        "layout": "optic",
+        "day": "rvp_gadget:textures/gui/launcher/hvm2_optic.png"
+      }
+    }
+  }
+}

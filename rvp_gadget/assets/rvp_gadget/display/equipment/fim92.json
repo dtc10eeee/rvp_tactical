@@ -2,10 +2,10 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/fim92",
+  "model": "rvp_gadget:launcher/fim92_hinge",
   "texture": "rvp_gadget:textures/equipment/fim92.png",
-  "icon": "rvp_gadget:textures/item/fim92.png",
-  "animations": "rvp_gadget:launcher/fim92",
+  "icon": "rvp_gadget:textures/item/fim92_field.png",
+  "animations": "rvp_gadget:launcher/fim92_hinge",
   "transforms": {
     "ground": {
       "scale": [

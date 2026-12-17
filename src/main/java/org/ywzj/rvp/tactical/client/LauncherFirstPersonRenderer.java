@@ -4,7 +4,12 @@ import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.Bake
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.player.PlayerRenderer;
 import net.minecraft.resources.ResourceLocation;
@@ -16,7 +21,7 @@ import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
-import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 import org.ywzj.rvp.tactical.data.EquipmentDisplay;
 import org.ywzj.rvp.tactical.data.LauncherSpec;
@@ -31,6 +36,13 @@ import org.ywzj.rvp.tactical.item.EquipmentStackData;
         bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class LauncherFirstPersonRenderer {
 
+    /** 未单独标定比例时，放大模型并把握持点推远，保留握把与手的相对位置。 */
+    private static final float VIEW_SCALE = 1.72F;
+    /** 仅作用于第一人称无显式缩放的显示配置。 */
+    private static final float VIEW_DISTANCE = 1.52F;
+    /** 原版手型相对于握持骨的宽度补偿。 */
+    private static final float HAND_SCALE = 0.96F;
+
     private LauncherFirstPersonRenderer() {}
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -38,6 +50,13 @@ public final class LauncherFirstPersonRenderer {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null) {
+            return;
+        }
+        if (LauncherClientState.mounted(player)) {
+            var item = event.getItemStack().getItem();
+            if (item instanceof EquipmentItem || item instanceof org.ywzj.rvp.tactical.item.RemoteDetonatorItem) {
+                event.setCanceled(true);
+            }
             return;
         }
         ItemStack main = player.getMainHandItem();
@@ -64,33 +83,33 @@ public final class LauncherFirstPersonRenderer {
         if (entry == null || entry.model() == null) {
             return;
         }
-        BakedModelInstance instance = LauncherClientState.animInstance(defId);
-        if (instance == null) {
-            instance = EquipmentClientDisplays.newBakedInstance(defId);
-        }
+        BakedModelInstance instance = LauncherClientState.sampleFrame(defId, spec, entry);
         if (instance == null) {
             return;
         }
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
         try {
-            applyTransform(pose, entry.display(), "first_person_right_hand");
-            entry.model().renderToBuffer(instance, pose, event.getMultiBufferSource(),
-                    entry.display().texture(), event.getPackedLight());
+            applyTransform(pose, entry.display(), "first_person_right_hand", instance);
             drawArm(pose, event, player, instance, "hand_r", HumanoidArm.RIGHT);
             drawArm(pose, event, player, instance, "hand_l", HumanoidArm.LEFT);
+            EquipmentModelRenderer.render(entry.model(), instance, pose, event.getMultiBufferSource(),
+                    entry.display().texture(), event.getPackedLight());
         } finally {
             pose.popPose();
         }
     }
 
-    private static void applyTransform(PoseStack pose, EquipmentDisplay display, String context) {
+    private static void applyTransform(PoseStack pose, EquipmentDisplay display, String context,
+                                       BakedModelInstance instance) {
         EquipmentDisplay.Transform transform = display.transforms().get(context);
         if (transform == null) {
             return;
         }
         if (transform.translation() != null) {
-            pose.translate(transform.translation().x(), transform.translation().y(), transform.translation().z());
+            double distance = transform.scale() == null ? VIEW_DISTANCE : 1.0;
+            pose.translate(transform.translation().x() * distance, transform.translation().y() * distance,
+                    transform.translation().z() * distance);
         }
         if (transform.rotation() != null) {
             pose.mulPose(Axis.XP.rotationDegrees((float) transform.rotation().x()));
@@ -99,7 +118,31 @@ public final class LauncherFirstPersonRenderer {
         }
         if (transform.scale() != null) {
             pose.scale((float) transform.scale().x(), (float) transform.scale().y(), (float) transform.scale().z());
+        } else {
+            pose.scale(VIEW_SCALE, VIEW_SCALE, VIEW_SCALE);
+            composeView(pose, instance);
         }
+    }
+
+    /** 只修正默认第一人称构图，不改动相机、玩家或模型资源。 */
+    private static void composeView(PoseStack pose, BakedModelInstance instance) {
+        float phase = LauncherClientState.framePhase();
+        var state = LauncherClientState.state();
+        // 换弹轨迹由动作资源完整定义，尤其不能反向抵消向屏幕下缘的移动。
+        if (state != LauncherClientState.AnimState.AIM_IN && state != LauncherClientState.AnimState.AIM_OUT) return;
+        int lens = instance.getIndex("scope");
+        if (lens < 0) lens = instance.getIndex("clu");
+        if (lens < 0) return;
+        var anchor = instance.getBone(lens).definition();
+        Vector3f point = new Vector3f();
+        if (anchor.rotateAroundPivot()) point.set(anchor.pivotX(), anchor.pivotY(), anchor.pivotZ());
+        instance.getGlobalTransform(lens).transformPosition(point);
+        pose.last().pose().transformPosition(point);
+        // 举镜末段将光学组件的枢轴平滑移向画面中心，退镜反向淡出。
+        float raised = state == LauncherClientState.AnimState.AIM_IN ? phase : 1 - phase;
+        float t = Math.max(0, Math.min(1, (raised - 0.28F) / 0.46F));
+        float weight = t * t * (3 - 2 * t);
+        pose.last().pose().translateLocal(-point.x * weight, -point.y * weight, 0);
     }
 
     private static void drawArm(PoseStack pose, RenderHandEvent event, LocalPlayer player,
@@ -108,26 +151,48 @@ public final class LauncherFirstPersonRenderer {
         if (index < 0 || instance.getBone(index) == null) {
             return;
         }
-        Matrix4f boneTransform = instance.getGlobalTransform(index);
-        if (boneTransform == null) {
-            return;
-        }
         EntityRenderer<?> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(player);
         if (!(renderer instanceof PlayerRenderer playerRenderer)) {
             return;
         }
         pose.pushPose();
         try {
-            pose.mulPoseMatrix(boneTransform);
-            // 与饰品/TACZ 同款：模型 +Y 贴面，原版手臂模型朝向需绕 Z 转 180°
-            pose.mulPose(Axis.ZP.rotationDegrees(180.0F));
-            if (arm == HumanoidArm.RIGHT) {
-                playerRenderer.renderRightHand(pose, event.getMultiBufferSource(), event.getPackedLight(), player);
-            } else {
-                playerRenderer.renderLeftHand(pose, event.getMultiBufferSource(), event.getPackedLight(), player);
+            // 用 SBM 的完整骨链同时变换顶点与法线。原版手臂的原点在肩部，先把拳心移到握持骨。
+            instance.mulGlobalTransform(pose, index);
+            var grip = instance.getBone(index).definition();
+            // SBM 绕枢轴旋转的骨骼在绑定姿态下矩阵为单位阵，挂接点还需要自身的枢轴坐标。
+            if (grip.rotateAroundPivot()) pose.translate(grip.pivotX(), grip.pivotY(), grip.pivotZ());
+            pose.translate(0, -0.55F / 16.0F, 0);
+            boolean right = arm == HumanoidArm.RIGHT;
+            boolean slim = "slim".equals(player.getModelName());
+            pose.mulPose(Axis.YP.rotationDegrees(right ? 24.0F : -33.0F));
+            pose.mulPose(Axis.XP.rotationDegrees(right ? 38.0F : 43.0F));
+            pose.scale(HAND_SCALE, HAND_SCALE, HAND_SCALE);
+            // 以手掌为局部原点。直接绘制皮肤层，避免原版持弓姿态对握持骨再做一次转动。
+            float centerX = slim ? 0.5F : 1F;
+            pose.translate((right ? centerX : -centerX) / 16.0F, -8.0F / 16.0F, 0);
+            var model = playerRenderer.getModel();
+            var skin = player.getSkinTextureLocation();
+            drawPart(right ? model.rightArm : model.leftArm, pose, event, RenderType.entitySolid(skin));
+            if (player.isModelPartShown(right ? PlayerModelPart.RIGHT_SLEEVE : PlayerModelPart.LEFT_SLEEVE)) {
+                drawPart(right ? model.rightSleeve : model.leftSleeve, pose, event, RenderType.entityTranslucent(skin));
             }
         } finally {
             pose.popPose();
+        }
+    }
+
+    /** 皮肤模型与第三人称共用，离开本次绘制前恢复原姿态及可见性。 */
+    private static void drawPart(ModelPart part, PoseStack pose, RenderHandEvent event, RenderType layer) {
+        var previous = part.storePose();
+        boolean visible = part.visible;
+        try {
+            part.visible = true;
+            part.loadPose(PartPose.ZERO);
+            part.render(pose, event.getMultiBufferSource().getBuffer(layer), event.getPackedLight(), OverlayTexture.NO_OVERLAY);
+        } finally {
+            part.loadPose(previous);
+            part.visible = visible;
         }
     }
 

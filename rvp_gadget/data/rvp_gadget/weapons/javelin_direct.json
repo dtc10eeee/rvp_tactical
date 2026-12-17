@@ -80,7 +80,7 @@
     }
   },
   "collision_data": {
-    "direct_damage": 120,
+    "direct_damage": 100,
     "direct_damage_factor": {
       "vehicle_default": 1.0,
       "vehicles": {

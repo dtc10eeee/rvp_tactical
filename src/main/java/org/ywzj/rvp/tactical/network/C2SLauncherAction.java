@@ -12,7 +12,8 @@ public final class C2SLauncherAction {
     public enum Action {
         FIRE,
         RELOAD,
-        SWITCH_MODE
+        SWITCH_MODE,
+        HIP_FIRE
     }
 
     private final Action action;

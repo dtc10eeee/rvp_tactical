@@ -2,10 +2,10 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/javelin",
-  "texture": "rvp_gadget:textures/equipment/javelin.png",
-  "icon": "rvp_gadget:textures/item/javelin.png",
-  "animations": "rvp_gadget:launcher/javelin",
+  "model": "rvp_gadget:launcher/javelin_carry",
+  "texture": "rvp_gadget:textures/equipment/javelin_field.png",
+  "icon": "rvp_gadget:textures/item/javelin_field.png",
+  "animations": "rvp_gadget:launcher/javelin_carry",
   "transforms": {
     "ground": {
       "scale": [
@@ -16,9 +16,9 @@
     },
     "first_person_right_hand": {
       "translation": [
-        0.24,
-        -0.26,
-        -0.42
+        0.203,
+        -0.241,
+        -0.515
       ],
       "rotation": [
         0,
@@ -28,9 +28,9 @@
     },
     "first_person_left_hand": {
       "translation": [
-        -0.24,
-        -0.26,
-        -0.42
+        -0.203,
+        -0.241,
+        -0.515
       ],
       "rotation": [
         0,

@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "type": "rvp_gadget:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:launcher/pzf3_grip",
+  "texture": "rvp_gadget:textures/equipment/pzf3.png",
+  "icon": "rvp_gadget:textures/item/pzf3.png",
+  "animations": "rvp_gadget:launcher/pzf3_grip",
+  "transforms": {
+    "ground": {
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    },
+    "first_person_right_hand": {
+      "translation": [
+        0.24,
+        -0.26,
+        -0.42
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ]
+    },
+    "first_person_left_hand": {
+      "translation": [
+        -0.24,
+        -0.26,
+        -0.42
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ]
+    },
+    "third_person_right_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    },
+    "third_person_left_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ]
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "type": "rvp:rocket",
+  "shoot_interval": 167,
+  "fire_data": {
+    "spread": 0,
+    "fire_mode": "FULL_AUTO",
+    "require_lock": false
+  },
+  "projectile_data": {
+    "inherit_vehicle_velocity": true,
+    "velocity": 4.5,
+    "gravity": -0.02,
+    "drag": 0,
+    "constant_speed": true,
+    "rotate_to_motion": true,
+    "max_speed": 4.5
+  },
+  "fuse_data": {
+    "detonate_on_life_end": false
+  },
+  "guidance_data": {
+    "guidance_type": "NONE"
+  },
+  "effects_data": {
+    "trajectory_particle": "minecraft:campfire_signal_smoke",
+    "impact_particle": "minecraft:block",
+    "explosion_particle": "minecraft:explosion_emitter"
+  },
+  "name": "Panzerfaust 3",
+  "name_CN": "铁拳 3 火箭弹",
+  "max_capacity": 1,
+  "reload": {
+    "time": 120,
+    "ammo": "rvp_gadget:ammo_pzf3"
+  },
+  "submunition_data": {
+    "releases": [
+      {
+        "triggers": [
+          "on_entity_hit",
+          "on_block_hit",
+          "on_aps_intercept"
+        ],
+        "release_events": 1,
+        "spawn_forward_offset": 0.0,
+        "parent_action": "continue",
+        "payloads": [
+          {
+            "kind": "rvp_weapon",
+            "weapon_id": "rvp_gadget:pzf3_warhead",
+            "count": 1,
+            "inherit_parent_velocity": true,
+            "inherit_parent_horizontal_velocity": false,
+            "inherit_vehicle_velocity": false,
+            "launch_speed": 0.0,
+            "spread": {
+              "mode": "canister",
+              "canister_type": 1,
+              "canister_diff": 0.0
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "collision_data": {
+    "direct_damage": 100,
+    "direct_damage_factor": {
+      "vehicle_default": 1.0
+    }
+  },
+  "detonate_data": {
+    "explosion_data": {
+      "explode": true,
+      "radius": 2,
+      "damage": 20,
+      "proximity_fuze": false,
+      "destroy_block": true
+    }
+  }
+}

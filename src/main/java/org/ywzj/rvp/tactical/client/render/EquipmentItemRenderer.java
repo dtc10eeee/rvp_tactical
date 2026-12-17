@@ -14,6 +14,7 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.ywzj.rvp.tactical.client.EquipmentClientDisplays;
+import org.ywzj.rvp.tactical.client.EquipmentModelRenderer;
 import org.ywzj.rvp.tactical.data.EquipmentDisplay;
 import org.ywzj.vehicle.client.resource.vehicle.VehicleBedrockModel;
 
@@ -40,11 +41,11 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
         EquipmentDisplay display = entry.display();
         VehicleBedrockModel model = entry.model();
         if (usesModel(context) && model != null) {
-            renderModel(model, display, context, poseStack, buffer, packedLight);
+            renderModel(stack, model, display, context, poseStack, buffer, packedLight);
         } else if (display.icon() != null) {
             renderIcon(display.icon(), context, poseStack, buffer, packedLight, packedOverlay);
         } else if (model != null) {
-            renderModel(model, display, context, poseStack, buffer, packedLight);
+            renderModel(stack, model, display, context, poseStack, buffer, packedLight);
         }
     }
 
@@ -57,7 +58,7 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
         };
     }
 
-    private static void renderModel(VehicleBedrockModel model, EquipmentDisplay display, ItemDisplayContext context,
+    private static void renderModel(ItemStack stack, VehicleBedrockModel model, EquipmentDisplay display, ItemDisplayContext context,
                                     PoseStack poseStack, MultiBufferSource buffer, int packedLight) {
         poseStack.pushPose();
         try {
@@ -77,7 +78,13 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
                     poseStack.scale((float) transform.scale().x(), (float) transform.scale().y(), (float) transform.scale().z());
                 }
             }
-            model.renderToBuffer(model.createBakedInstance(), poseStack, buffer, display.texture(), packedLight);
+            // 掉落物和第三人称与主视角读取同一装填状态，空筒不能再露出弹头。
+            var instance = model.createBakedInstance();
+            int missile = instance.getIndex("missile");
+            if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
+                instance.getBone(missile).visible = false;
+            }
+            EquipmentModelRenderer.render(model, instance, poseStack, buffer, display.texture(), packedLight);
         } finally {
             poseStack.popPose();
         }

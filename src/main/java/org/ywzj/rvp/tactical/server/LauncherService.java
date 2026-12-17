@@ -51,14 +51,20 @@ public final class LauncherService {
     private final Map<UUID, ReloadState> reloads = new HashMap<>();
     private final Map<UUID, LauncherSeeker.LockState> lockStates = new HashMap<>();
 
+    /** 只跟踪手持免锁定发射器的玩家。服务端玩家水平速度不可靠，使用相邻游戏刻的真实坐标。 */
+    private record Motion(Vec3 position, double speed) {}
+    /** 玩家离线、换物品或停服后丢弃，不接受客户端自报速度。 */
+    private final Map<UUID, Motion> motions = new HashMap<>();
+
     private LauncherService() {}
 
     public void handleAction(ServerPlayer player, C2SLauncherAction.Action action) {
-        if (player == null || action == null || !(player.level() instanceof ServerLevel)) {
+        if (player == null || player.isPassenger() || action == null || !(player.level() instanceof ServerLevel)) {
             return;
         }
         switch (action) {
-            case FIRE -> handleFire(player);
+            case FIRE -> handleFire(player, false);
+            case HIP_FIRE -> handleFire(player, true);
             case RELOAD -> handleReload(player);
             case SWITCH_MODE -> handleSwitchMode(player);
         }
@@ -69,11 +75,12 @@ public final class LauncherService {
         return lockStates.get(playerId);
     }
 
-    private void handleFire(ServerPlayer player) {
-        if (!player.isUsingItem()) {
-            return;
-        }
-        InteractionHand hand = player.getUsedItemHand();
+    private void handleFire(ServerPlayer player, boolean hip) {
+        if (!player.isAlive() || player.isSpectator()) return;
+        // 独立校验动作，不能用腰射包绕开举镜准备或锁定条件。
+        if (hip && player.isUsingItem()) return;
+        if (!hip && !player.isUsingItem()) return;
+        InteractionHand hand = hip ? InteractionHand.MAIN_HAND : player.getUsedItemHand();
         ItemStack stack = player.getItemInHand(hand);
         HeldLauncher held = resolveHeld(player, hand, stack);
         if (held == null) {
@@ -89,7 +96,7 @@ public final class LauncherService {
             message(player, "message.rvp_gadget.launcher_not_loaded");
             return;
         }
-        if (player.getTicksUsingItem() < spec.prepareTicks()) {
+        if (hip ? spec.lockRequired() : player.getTicksUsingItem() < spec.prepareTicks()) {
             return;
         }
         if (!EquipmentService.INSTANCE.cooldowns().ready(player.getUUID(), held.definition().id(), gameTime)) {
@@ -130,21 +137,40 @@ public final class LauncherService {
             }
         }
         Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getViewVector(1.0F).normalize();
+        Vec3 look = player.getLookAngle().normalize();
         Vec3 spawnPos = eye.add(localOffset(player, look, spec.muzzleOffset()));
+        float pitch = player.getXRot(), yaw = player.getYRot();
+        if (hip) {
+            // 服务端在准星圆盘内独立采样，方向和 RVP 初始姿态必须取同一份结果。
+            var motion = motions.get(player.getUUID());
+            double speed = motion == null ? player.getDeltaMovement().horizontalDistance()
+                    : Math.max(motion.speed(), player.position().subtract(motion.position()).horizontalDistance());
+            double spread = spec.hipFire().spread(speed, player.onGround());
+            var random = player.getRandom();
+            double radius = Math.tan(Math.toRadians(spread)) * Math.sqrt(random.nextDouble());
+            double angle = random.nextDouble() * Math.PI * 2;
+            var offset = new LauncherSpec.Vec3(radius * Math.cos(angle), radius * Math.sin(angle), 0);
+            look = look.add(localOffset(player, look, offset)).normalize();
+            pitch = (float) Math.toDegrees(Math.atan2(-look.y, look.horizontalDistance()));
+            yaw = (float) Math.toDegrees(Math.atan2(-look.x, look.z));
+        }
         RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnMissile(
-                player.serverLevel(), player, weapon, spawnPos, look, player.getXRot(), player.getYRot(), lockTarget);
+                player.serverLevel(), player, weapon, spawnPos, look, pitch, yaw, lockTarget);
         if (!outcome.spawned()) {
             LOGGER.warn("[rvp_gadget] 发射器投放失败：玩家={} 定义={} 状态={}",
                     player.getUUID(), held.definition().id(), outcome.status());
             message(player, "message.rvp_gadget.spawn_failed");
             return;
         }
+        // 只标记本模组生成、启用照射的弹体，不改变载具或其他扩展的同型弹药。
+        if (mode.laserDesignator()) {
+            LauncherDesignation.mark(player.serverLevel().getEntity(outcome.entityId()));
+        }
         LauncherStackData.setLoaded(stack, false);
         int cooldown = Math.max(1, spec.fireIntervalTicks());
         EquipmentService.INSTANCE.cooldowns().mark(player.getUUID(), held.definition().id(), gameTime, cooldown);
         lockStates.remove(player.getUUID());
-        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.FIRE, player.getId(),
+        broadcastState(player, new S2CLauncherState(hip ? S2CLauncherState.Kind.HIP_FIRE : S2CLauncherState.Kind.FIRE, player.getId(),
                 held.definition().id(), false, mode.id(), 0));
         String kind = soundKind(held.definition().id());
         ServerLevel level = player.serverLevel();
@@ -208,11 +234,45 @@ public final class LauncherService {
     public void tick(MinecraftServer server) {
         tickReloads(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.isPassenger()) {
+                // 只中止战术道具的使用，保留载具自身的按键与其它物品状态。
+                if (player.getUseItem().getItem() instanceof EquipmentItem) player.stopUsingItem();
+                var id = player.getUUID();
+                lockStates.remove(id);
+                motions.remove(id);
+                LauncherDesignation.clear(id);
+                continue;
+            }
+            trackMotion(player);
+            updateDesignation(player);
             tickLock(player);
         }
         if (reloads.isEmpty()) {
             lockStates.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
         }
+    }
+
+    private void trackMotion(ServerPlayer player) {
+        var stack = player.getMainHandItem();
+        var id = player.getUUID();
+        if (stack.getItem() instanceof EquipmentItem
+                && EquipmentStackData.readDefinitionId(stack).flatMap(LauncherSpecs::get)
+                        .filter(spec -> !spec.lockRequired()).isPresent()) {
+            Motion previous = motions.get(id);
+            double speed = previous == null ? player.getDeltaMovement().horizontalDistance()
+                    : player.position().subtract(previous.position()).horizontalDistance();
+            motions.put(id, new Motion(player.position(), speed));
+        } else {
+            motions.remove(id);
+        }
+    }
+
+    void clearMotions() {
+        motions.clear();
+    }
+
+    void clearMotion(UUID id) {
+        motions.remove(id);
     }
 
     private void tickReloads(MinecraftServer server) {
@@ -221,11 +281,15 @@ public final class LauncherService {
         while (iterator.hasNext()) {
             Map.Entry<UUID, ReloadState> entry = iterator.next();
             ReloadState reload = entry.getValue();
-            if (now < reload.completeTick()) {
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            // 装填开始时已扣弹。上车当刻终止，先移除记录，防止重复退款或下车后自动完成。
+            if (player != null && player.isPassenger()) {
+                iterator.remove();
+                refundAmmo(player, LauncherSpecs.get(reload.definitionId()).orElse(null));
                 continue;
             }
+            if (now < reload.completeTick()) continue;
             iterator.remove();
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null) {
                 continue;
             }
@@ -242,6 +306,23 @@ public final class LauncherService {
                     reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0));
             message(player, "message.rvp_gadget.launcher_reloaded");
         }
+    }
+
+    /** 保持右键使用即发布信号，发射后空筒也继续更新，换物品、换模式或装填即停止。 */
+    private void updateDesignation(ServerPlayer player) {
+        if (player.isAlive() && !player.isPassenger() && !player.isSpectator()
+                && player.isUsingItem() && !reloads.containsKey(player.getUUID())) {
+            HeldLauncher held = resolveHeld(player, player.getUsedItemHand(), player.getUseItem());
+            if (held != null && player.getTicksUsingItem() >= held.spec().prepareTicks()) {
+                var spec = held.spec();
+                var mode = spec.mode(LauncherStackData.getMode(held.stack(), spec));
+                if (mode != null && mode.laserDesignator()) {
+                    LauncherDesignation.publish(player);
+                    return;
+                }
+            }
+        }
+        LauncherDesignation.clear(player.getUUID());
     }
 
     private void tickLock(ServerPlayer player) {
@@ -377,8 +458,8 @@ public final class LauncherService {
     }
 
     private static String soundKind(ResourceLocation definitionId) {
-        String path = definitionId.getPath();
-        return path.contains("javelin") ? "javelin" : "fim92";
+        // 音效沿用 launcher_<定义路径>_<事件> 约定，资源包可单独替换。
+        return definitionId.getPath();
     }
 
     private static SoundEvent soundEvent(String kind, String suffix) {

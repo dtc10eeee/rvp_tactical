@@ -19,8 +19,10 @@ final class LauncherCodec {
     private static final Set<String> KEYS = Set.of(
             "fire_modes", "default_mode", "magazine_size", "reload_ticks", "fire_interval_ticks", "prepare_ticks",
             "ammo_item", "zoom_levels", "default_zoom_index", "thermal", "lock", "muzzle_offset", "backblast",
-            "animations", "ui");
-    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "min_range");
+            "animations", "ui", "hip_fire");
+    /** 基础散布、移动增量和腾空增量，均为度。 */
+    private static final Set<String> HIP_FIRE_KEYS = Set.of("base", "movement", "airborne");
+    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "min_range", "laser_designator");
     private static final Set<String> THERMAL_KEYS = Set.of("available", "default_on");
     private static final Set<String> LOCK_KEYS = Set.of("required", "targets");
     private static final Set<String> BACKBLAST_KEYS = Set.of("enabled", "length", "damage", "particle_count");
@@ -37,7 +39,7 @@ final class LauncherCodec {
     private static final Set<String> SEEKER_KEYS = Set.of(
             "max_radius", "progress_radius", "locked_radius", "thickness",
             "color", "locked_color", "pulse_period_ticks");
-    private static final Set<String> LAYOUTS = Set.of(LauncherSpec.LAYOUT_CLU, LauncherSpec.LAYOUT_SEEKER);
+    private static final Set<String> LAYOUTS = Set.of(LauncherSpec.LAYOUT_CLU, LauncherSpec.LAYOUT_SEEKER, LauncherSpec.LAYOUT_OPTIC);
     private static final Pattern TEXTURE = Pattern.compile("^[a-z0-9_.-]+:textures/.+[.]png$");
     private static final Set<String> TARGET_CATEGORIES = Set.of("air_vehicle", "ground_vehicle", "any_vehicle", "living");
 
@@ -77,7 +79,9 @@ final class LauncherCodec {
                     ? JsonAccess.requireDoubleValue(origin, JsonAccess.child(modePath, "min_range"),
                     modeObj.get("min_range"), 0.0, false, 1024.0)
                     : 0.0D;
-            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon, minRange));
+            boolean laser = modeObj.has("laser_designator")
+                    && JsonAccess.requireBoolean(origin, modePath, modeObj, "laser_designator");
+            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon, minRange, laser));
         }
         String defaultMode = JsonAccess.requireString(origin, basePath, obj, "default_mode");
         if (!modeIds.contains(defaultMode)) {
@@ -158,6 +162,17 @@ final class LauncherCodec {
             lockRequired = false;
         }
 
+        LauncherSpec.HipFire hip = LauncherSpec.HipFire.DEFAULT;
+        if (obj.has("hip_fire")) {
+            String path = JsonAccess.child(basePath, "hip_fire");
+            JsonObject fields = JsonAccess.requireObject(origin, path, obj.get("hip_fire"));
+            JsonAccess.requireOnlyKeys(origin, path, fields, HIP_FIRE_KEYS);
+            hip = new LauncherSpec.HipFire(
+                    doubleField(origin, path, fields, "base", 0, 20, hip.base()),
+                    doubleField(origin, path, fields, "movement", 0, 20, hip.movement()),
+                    doubleField(origin, path, fields, "airborne", 0, 20, hip.airborne()));
+        }
+
         LauncherSpec.Vec3 muzzle = new LauncherSpec.Vec3(0.0D, 0.0D, 0.0D);
         if (obj.has("muzzle_offset")) {
             muzzle = decodeVec3(origin, JsonAccess.child(basePath, "muzzle_offset"), obj.get("muzzle_offset"));
@@ -216,7 +231,7 @@ final class LauncherCodec {
             ui = decodeUi(origin, JsonAccess.child(basePath, "ui"), obj.get("ui"));
         }
         return new LauncherSpec(modes, defaultMode, magazine, reloadTicks, fireInterval, prepareTicks, ammoItem,
-                zoomLevels, defaultZoom, thermalAvailable, thermalDefaultOn, lockRequired, lockTargets,
+                zoomLevels, defaultZoom, thermalAvailable, thermalDefaultOn, lockRequired, lockTargets, hip,
                 muzzle, backblast, new LauncherSpec.AnimationSpec(clips, events), ui);
     }
 
@@ -244,7 +259,7 @@ final class LauncherCodec {
         String layout = JsonAccess.requireString(origin, scopePath, scope, "layout");
         if (!LAYOUTS.contains(layout)) {
             JsonAccess.fail(origin, JsonAccess.child(scopePath, "layout"),
-                    "layout 只接受 " + LauncherSpec.LAYOUT_CLU + " 或 " + LauncherSpec.LAYOUT_SEEKER + ": " + layout);
+                    "layout 只接受 " + LAYOUTS + ": " + layout);
         }
         ResourceLocation day = decodeTexture(origin, JsonAccess.child(scopePath, "day"),
                 JsonAccess.requireString(origin, scopePath, scope, "day"));
@@ -362,6 +377,7 @@ final class LauncherCodec {
             if (mode.minRange() > 0.0D) {
                 m.addProperty("min_range", mode.minRange());
             }
+            if (mode.laserDesignator()) m.addProperty("laser_designator", true);
             modes.add(m);
         }
         obj.add("fire_modes", modes);
@@ -387,8 +403,15 @@ final class LauncherCodec {
         for (String target : spec.lockTargets()) {
             targets.add(target);
         }
-        lock.add("targets", targets);
+        if (!targets.isEmpty()) lock.add("targets", targets);
         obj.add("lock", lock);
+        if (!spec.hipFire().equals(LauncherSpec.HipFire.DEFAULT)) {
+            JsonObject hip = new JsonObject();
+            hip.addProperty("base", spec.hipFire().base());
+            hip.addProperty("movement", spec.hipFire().movement());
+            hip.addProperty("airborne", spec.hipFire().airborne());
+            obj.add("hip_fire", hip);
+        }
         JsonArray muzzle = new JsonArray();
         muzzle.add(spec.muzzleOffset().x());
         muzzle.add(spec.muzzleOffset().y());

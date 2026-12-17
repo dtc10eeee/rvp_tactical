@@ -53,7 +53,7 @@ public final class EquipmentVehicleInteractHandler {
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         ItemStack stack = event.getItemStack();
-        if (!(stack.getItem() instanceof EquipmentItem)) {
+        if (event.getEntity().isPassenger() || !(stack.getItem() instanceof EquipmentItem)) {
             return;
         }
         Entity root = resolveRoot(event.getTarget());
@@ -88,7 +88,7 @@ public final class EquipmentVehicleInteractHandler {
 
     /** 客户端饰品同款射线命中包（由 {@link ClientVehiclePlacement} 发出）。 */
     public static void handleClientSurface(ServerPlayer player, C2SPlaceOnVehicle message) {
-        if (!(player.level() instanceof ServerLevel level)) {
+        if (player.isPassenger() || !(player.level() instanceof ServerLevel level)) {
             return;
         }
         long gameTime = level.getGameTime();
@@ -148,7 +148,7 @@ public final class EquipmentVehicleInteractHandler {
 
     private static void applySurface(ServerPlayer player, AbstractVehicle vehicle, C2SPlaceOnVehicle message) {
         ItemStack stack = player.getItemInHand(message.hand());
-        if (!(stack.getItem() instanceof EquipmentItem)) {
+        if (player.isPassenger() || !(stack.getItem() instanceof EquipmentItem)) {
             return;
         }
         boolean hasSurface = message.hasSurface() && message.hitPos() != null && message.normal() != null

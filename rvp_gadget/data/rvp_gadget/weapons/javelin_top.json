@@ -57,7 +57,7 @@
     "loft_end_distance": 27,
     "enable_ir_hmd": false,
     "off_axis_stacks_with_station_rotation": true,
-    "loft_overhead_min_launch_distance": 160,
+    "loft_overhead_min_launch_distance": 50,
     "loft_dive_turning_factor": 0.24
   },
   "effects_data": {
@@ -84,7 +84,7 @@
     }
   },
   "collision_data": {
-    "direct_damage": 120,
+    "direct_damage": 100,
     "direct_damage_factor": {
       "vehicle_default": 1.0,
       "vehicles": {

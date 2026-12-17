@@ -36,6 +36,8 @@ public final class EquipmentDisplayReloadListener
 
     public static final EquipmentDisplayReloadListener INSTANCE = new EquipmentDisplayReloadListener();
     private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
+    /** 多材质合图后网格含分角 UV 和法线，单独限制模型，保持配置和动画原上限。 */
+    private static final int MAX_MODEL_BYTES = 4 * 1024 * 1024;
     private static final int MAX_FILE_BYTES = 512 * 1024;
     private static final String DISPLAY_PREFIX = "display/equipment/";
     private static final String MODEL_PREFIX = "models/bedrock/";
@@ -97,12 +99,21 @@ public final class EquipmentDisplayReloadListener
                 continue;
             }
             try (InputStream in = resource.open()) {
-                byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
-                if (bytes.length > MAX_FILE_BYTES) {
-                    LOGGER.error("[rvp_gadget] 模型文件超过大小上限 {} 字节: {}", MAX_FILE_BYTES, resourceId);
+                byte[] bytes = in.readNBytes(MAX_MODEL_BYTES + 1);
+                if (bytes.length > MAX_MODEL_BYTES) {
+                    LOGGER.error("[rvp_gadget] 模型文件超过大小上限 {} 字节: {}", MAX_MODEL_BYTES, resourceId);
                     continue;
                 }
-                BedrockModelPOJO pojo = GsonUtil.GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), BedrockModelPOJO.class);
+                String json = new String(bytes, StandardCharsets.UTF_8);
+                BedrockModelPOJO pojo;
+                if (json.contains("\"scope\"")) {
+                    // 只修改本次重载的临时文档，沿用本体解析器与 RVP 的模型烘焙流程。
+                    var document = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+                    ScopeLensMesh.prepare(document);
+                    pojo = GsonUtil.GSON.fromJson(document, BedrockModelPOJO.class);
+                } else {
+                    pojo = GsonUtil.GSON.fromJson(json, BedrockModelPOJO.class);
+                }
                 if (pojo == null) {
                     LOGGER.error("[rvp_gadget] 道具模型解析为空: {}", resourceId);
                     continue;

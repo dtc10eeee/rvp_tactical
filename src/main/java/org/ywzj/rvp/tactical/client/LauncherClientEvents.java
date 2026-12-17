@@ -13,6 +13,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -54,7 +55,17 @@ public final class LauncherClientEvents {
     }
 
     @SubscribeEvent
+    public static void onAttack(InputEvent.InteractionKeyMappingTriggered event) {
+        var mc = Minecraft.getInstance();
+        if (event.isAttack() && mc.screen == null && mc.player != null && LauncherClientState.onHipAttack(mc.player)) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public static void onComputeFov(ViewportEvent.ComputeFov event) {
+        if (event.usedConfiguredFov()) HipFireReticle.fov(event.getFOV());
         if (!LauncherClientState.isScopeActive()) {
             return;
         }
@@ -64,7 +75,8 @@ public final class LauncherClientEvents {
         }
         double zoom = spec.zoomLevels().get(LauncherClientState.zoomIndex());
         if (zoom > 1.001D) {
-            event.setFOV(event.getFOV() / zoom);
+            // 投影倍率由半视角的正切决定，使不同基础 FOV 下的 4× 和 8× 一致。
+            event.setFOV(EquipmentHudLayout.zoomFov(event.getFOV(), zoom));
         }
     }
 
@@ -76,11 +88,15 @@ public final class LauncherClientEvents {
 
     @SubscribeEvent
     public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
+        ResourceLocation id = event.getOverlay().id();
         if (!LauncherClientState.isScopeActive()) {
+            if (id.equals(VanillaGuiOverlay.CROSSHAIR.id()) && HipFireReticle.visible()) event.setCanceled(true);
             return;
         }
-        ResourceLocation id = event.getOverlay().id();
-        if (id.equals(VanillaGuiOverlay.CROSSHAIR.id())
+        // 只收起被动聊天消息，玩家打开聊天界面后仍可正常查看和输入。
+        if (Minecraft.getInstance().screen != null) return;
+        if (id.equals(VanillaGuiOverlay.CHAT_PANEL.id())
+                || id.equals(VanillaGuiOverlay.CROSSHAIR.id())
                 || id.equals(VanillaGuiOverlay.HOTBAR.id())
                 || id.equals(OVERLAY_SELECTED_ITEM_NAME)
                 || id.equals(OVERLAY_ITEM_NAME)
@@ -102,7 +118,8 @@ public final class LauncherClientEvents {
     @SubscribeEvent
     public static void onRenderPlayerPre(RenderPlayerEvent.Pre event) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && event.getEntity() == mc.player && ThermalHandler.isActive()) {
+        if (mc.player != null && event.getEntity() == mc.player && LauncherClientState.isScopeActive()
+                && LauncherClientState.thermalOn() && ThermalHandler.isActive()) {
             event.setCanceled(true);
         }
     }
@@ -122,7 +139,8 @@ public final class LauncherClientEvents {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         LauncherSpec spec = LauncherClientState.currentSpec();
-        if (player == null || mc.level == null || spec == null) {
+        if (player == null || mc.level == null || spec == null
+                || spec.ui() != null && LauncherSpec.LAYOUT_OPTIC.equals(spec.ui().scope().layout())) {
             LauncherClientState.setContacts(List.of());
             return;
         }
@@ -136,15 +154,15 @@ public final class LauncherClientEvents {
         if (target == null) {
             LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
         } else {
-            Vec3 center = LauncherSeeker.aimPoint(target);
+            // 线框和敌我标记都读本帧插值位置，不使用每秒只更新 20 次的逻辑坐标。
+            Vec3 center = renderCenter(target, event.getPartialTick());
             double[] centerScreen = project(viewProjection, cameraPos, center, guiWidth, guiHeight, 1.02F);
             if (centerScreen == null) {
                 LauncherClientState.setLockScreen(0.0D, 0.0D, 0.0D, 0.0D, false, false);
             } else {
-                // 用目标实体位置与 (x+w, y+h, z+w) 两个投影点求屏幕半宽/半高，锁定框据此收紧。
-                double w = Math.max(target.getBbWidth(), target.getBbHeight());
-                double h = target.getBbHeight();
-                Vec3 boxPoint = center.add(w, h, w);
+                // 在相机平面上投影半尺寸，避免世界坐标对角线在转身时缩成零宽。
+                Vec3 boxPoint = center.add(new Vec3(event.getCamera().getLeftVector()).scale(target.getBbWidth() * 0.5))
+                        .add(new Vec3(event.getCamera().getUpVector()).scale(target.getBbHeight() * 0.5));
                 double[] boxScreen = project(viewProjection, cameraPos, boxPoint, guiWidth, guiHeight, 4.0F);
                 if (boxScreen != null) {
                     LauncherClientState.setLockScreen(centerScreen[0], centerScreen[1],
@@ -184,12 +202,7 @@ public final class LauncherClientEvents {
             if (root.level() != mc.level || !root.isAlive() || root.distanceToSqr(player) > range * range) {
                 continue;
             }
-            Vec3 center;
-            try {
-                center = RVP_ClientProjectileRenderInterpolator.resolveRenderCenter(root, partialTick);
-            } catch (RuntimeException e) {
-                center = LauncherSeeker.aimPoint(root);
-            }
+            Vec3 center = renderCenter(root, partialTick);
             double[] screen = project(viewProjection, cameraPos, center, guiWidth, guiHeight, 1.0F);
             if (screen == null) {
                 continue;
@@ -223,6 +236,15 @@ public final class LauncherClientEvents {
             }
         }
         return candidates;
+    }
+
+    private static Vec3 renderCenter(Entity entity, float partialTick) {
+        try {
+            // 与 RVP 的远距载具渲染轨迹保持一致。
+            return RVP_ClientProjectileRenderInterpolator.resolveRenderCenter(entity, partialTick);
+        } catch (RuntimeException ignored) {
+            return entity.getPosition(partialTick).add(0, entity.getBbHeight() * 0.5, 0);
+        }
     }
 
     private static double[] project(Matrix4f viewProjection, Vec3 cameraPos, Vec3 world,
