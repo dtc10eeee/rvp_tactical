@@ -25,9 +25,9 @@ public record LauncherSpec(
         AnimationSpec animations,
         UiSpec ui) {
 
-    /** 标枪：居中大方窗 + 透明分划贴图 + 四角锁定框收缩。 */
+    /** 标枪：MCHR javelin.png 窗口裁片居中放大 + javelin2.png 状态小图标。 */
     public static final String LAYOUT_CLU = "clu";
-    /** 毒刺：居中大圆镜 + 深色遮罩分划贴图 + RVP 红外缩圈锁定。 */
+    /** 毒刺：MCHR stinger.png 圆形镜片居中放大 + RVP 红外缩圈锁定。 */
     public static final String LAYOUT_SEEKER = "seeker";
 
     public LauncherSpec {
@@ -51,7 +51,7 @@ public record LauncherSpec(
 
     public record UiSpec(ScopeUi scope, @Nullable LockUi lock, Contacts contacts) {}
 
-    public record ScopeUi(String layout, ResourceLocation dayTexture) {}
+    public record ScopeUi(String layout, ResourceLocation dayTexture, @Nullable ResourceLocation overlayTexture) {}
 
     /** 开镜视场内的敌我目标标记（EODAS 风格）：友军空心圆、敌军菱形；range=0 关闭。 */
     public record Contacts(double range) {}

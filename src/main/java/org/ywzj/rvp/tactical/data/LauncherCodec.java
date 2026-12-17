@@ -28,7 +28,7 @@ final class LauncherCodec {
     private static final Set<String> CLIP_KEYS = Set.of("idle", "equip", "aim_in", "aim_out", "fire", "reload", "holster");
     private static final Set<String> EVENT_KEYS = Set.of("scope_ready", "launch", "reload_insert", "reload_complete");
     private static final Set<String> UI_KEYS = Set.of("scope", "lock", "contacts");
-    private static final Set<String> SCOPE_KEYS = Set.of("layout", "day");
+    private static final Set<String> SCOPE_KEYS = Set.of("layout", "day", "overlay");
     private static final Set<String> CONTACTS_KEYS = Set.of("range");
     private static final Set<String> LOCK_UI_KEYS = Set.of("brackets", "seeker");
     private static final Set<String> BRACKET_KEYS = Set.of(
@@ -248,6 +248,13 @@ final class LauncherCodec {
         }
         ResourceLocation day = decodeTexture(origin, JsonAccess.child(scopePath, "day"),
                 JsonAccess.requireString(origin, scopePath, scope, "day"));
+        ResourceLocation overlay = scope.has("overlay")
+                ? decodeTexture(origin, JsonAccess.child(scopePath, "overlay"),
+                JsonAccess.requireString(origin, scopePath, scope, "overlay"))
+                : null;
+        if (LauncherSpec.LAYOUT_CLU.equals(layout) && overlay == null) {
+            JsonAccess.fail(origin, JsonAccess.child(scopePath, "overlay"), "clu 布局必须提供状态图标叠加片 overlay");
+        }
 
         LauncherSpec.Contacts contacts = new LauncherSpec.Contacts(512.0D);
         if (obj.has("contacts")) {
@@ -300,7 +307,7 @@ final class LauncherCodec {
             }
             lock = new LauncherSpec.LockUi(brackets, seeker);
         }
-        return new LauncherSpec.UiSpec(new LauncherSpec.ScopeUi(layout, day), lock, contacts);
+        return new LauncherSpec.UiSpec(new LauncherSpec.ScopeUi(layout, day, overlay), lock, contacts);
     }
 
     private static ResourceLocation decodeTexture(String origin, String path, String raw) {
@@ -416,6 +423,9 @@ final class LauncherCodec {
         JsonObject scope = new JsonObject();
         scope.addProperty("layout", ui.scope().layout());
         scope.addProperty("day", ui.scope().dayTexture().toString());
+        if (ui.scope().overlayTexture() != null) {
+            scope.addProperty("overlay", ui.scope().overlayTexture().toString());
+        }
         obj.add("scope", scope);
         if (ui.contacts() != null) {
             JsonObject contacts = new JsonObject();

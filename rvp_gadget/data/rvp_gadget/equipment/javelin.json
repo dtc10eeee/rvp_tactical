@@ -70,7 +70,8 @@
     "ui": {
       "scope": {
         "layout": "clu",
-        "day": "rvp_gadget:textures/gui/launcher/javelin_scope.png"
+        "day": "rvp_gadget:textures/gui/launcher/javelin_scope.png",
+        "overlay": "rvp_gadget:textures/gui/launcher/javelin_scope_overlay.png"
       },
       "contacts": {
         "range": 512.0

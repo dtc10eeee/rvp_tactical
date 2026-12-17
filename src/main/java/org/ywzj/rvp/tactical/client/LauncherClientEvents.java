@@ -6,15 +6,18 @@ import java.util.List;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.client.event.ViewportEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -62,6 +65,33 @@ public final class LauncherClientEvents {
         double zoom = spec.zoomLevels().get(LauncherClientState.zoomIndex());
         if (zoom > 1.001D) {
             event.setFOV(event.getFOV() / zoom);
+        }
+    }
+
+    /** 开镜时隐藏原版准星与底部物品栏/状态条（含经验、血量、饥饿、护甲、骑乘血量、物品名提示）。 */
+    private static final ResourceLocation OVERLAY_SELECTED_ITEM_NAME = new ResourceLocation("minecraft", "selected_item_name");
+    private static final ResourceLocation OVERLAY_ITEM_NAME = new ResourceLocation("minecraft", "item_name");
+    private static final ResourceLocation OVERLAY_EXPERIENCE_LEVEL = new ResourceLocation("minecraft", "experience_level");
+    private static final ResourceLocation OVERLAY_JUMP_MOUNT_HEALTH = new ResourceLocation("minecraft", "jump_mount_health");
+
+    @SubscribeEvent
+    public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
+        if (!LauncherClientState.isScopeActive()) {
+            return;
+        }
+        ResourceLocation id = event.getOverlay().id();
+        if (id.equals(VanillaGuiOverlay.CROSSHAIR.id())
+                || id.equals(VanillaGuiOverlay.HOTBAR.id())
+                || id.equals(OVERLAY_SELECTED_ITEM_NAME)
+                || id.equals(OVERLAY_ITEM_NAME)
+                || id.equals(VanillaGuiOverlay.EXPERIENCE_BAR.id())
+                || id.equals(OVERLAY_EXPERIENCE_LEVEL)
+                || id.equals(VanillaGuiOverlay.PLAYER_HEALTH.id())
+                || id.equals(VanillaGuiOverlay.FOOD_LEVEL.id())
+                || id.equals(VanillaGuiOverlay.ARMOR_LEVEL.id())
+                || id.equals(VanillaGuiOverlay.MOUNT_HEALTH.id())
+                || id.equals(OVERLAY_JUMP_MOUNT_HEALTH)) {
+            event.setCanceled(true);
         }
     }
 
