@@ -1,15 +1,22 @@
 package org.ywzj.rvp.tactical.server;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.event.AddReloadListenerEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.network.PacketDistributor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
 import org.ywzj.rvp.tactical.data.EquipmentDefinition;
+import org.ywzj.rvp.tactical.network.S2CEquipmentObbMap;
+import org.ywzj.rvp.tactical.network.TacticalNetwork;
 
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class EquipmentServerEvents {
@@ -21,6 +28,26 @@ public final class EquipmentServerEvents {
     @SubscribeEvent
     public static void onAddReloadListener(AddReloadListenerEvent event) {
         event.addListener(EquipmentReloadListener.INSTANCE);
+    }
+
+    /** 数据包同步时把“武器 ID → 结构模型 ID”发给客户端，供 F3+B 调试线框绘制待发弹 OBB。 */
+    @SubscribeEvent
+    public static void onDatapackSync(OnDatapackSyncEvent event) {
+        Map<ResourceLocation, ResourceLocation> mapping = new LinkedHashMap<>();
+        for (EquipmentDefinition definition : ServerEquipmentCatalog.current().definitions().values()) {
+            if (definition.isNative() && definition.structureModel() != null) {
+                mapping.put(definition.rvpWeapon(), definition.structureModel());
+            }
+        }
+        if (mapping.isEmpty()) {
+            return;
+        }
+        S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping);
+        if (event.getPlayer() != null) {
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), message);
+        } else {
+            TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), message);
+        }
     }
 
     /** 服务端启动完成后（上游武器索引已应用）核对原生道具的 RVP 武器外键并输出诊断。 */

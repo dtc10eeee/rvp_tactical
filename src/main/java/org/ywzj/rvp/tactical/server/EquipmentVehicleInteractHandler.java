@@ -6,6 +6,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.entity.PartEntity;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
@@ -21,14 +22,14 @@ public final class EquipmentVehicleInteractHandler {
 
     private EquipmentVehicleInteractHandler() {}
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         ItemStack stack = event.getItemStack();
         if (!(stack.getItem() instanceof EquipmentItem)) {
             return;
         }
         Entity root = resolveRoot(event.getTarget());
-        if (!(root instanceof AbstractVehicle)) {
+        if (!(root instanceof AbstractVehicle vehicle)) {
             return;
         }
         event.setCanceled(true);
@@ -37,7 +38,7 @@ public final class EquipmentVehicleInteractHandler {
             return;
         }
         if (event.getEntity() instanceof ServerPlayer player) {
-            EquipmentService.INSTANCE.useOnVehicle(player, stack, root);
+            EquipmentService.INSTANCE.useOnVehicle(player, stack, vehicle);
         }
     }
 

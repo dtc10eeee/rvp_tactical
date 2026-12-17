@@ -41,8 +41,8 @@ public final class DeployedAmmoHitHandler {
 
     private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
     private static final Set<ResourceLocation> warnedMissingModels = new HashSet<>();
-    /** 查找附近飞行弹体的粗查半径，单位格；实际命中只看线段与 OBB 求交。 */
-    private static final double QUERY_REACH = 16.0D;
+    /** 查找附近飞行弹体的粗查半径，单位格；覆盖高速弹药单刻位移，实际命中只看线段与 OBB 求交。 */
+    private static final double QUERY_REACH = 48.0D;
     /** 待发弹 OBB 外扩量，单位格；避免边界浮点误差导致擦边不触发。 */
     private static final float OBB_INFLATE = 0.05F;
 

@@ -6,7 +6,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -14,11 +13,14 @@ import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
+import org.ywzj.rvp.physics.RVP_PhysicsOnlyCollisionHelper;
 import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
 import org.ywzj.rvp.tactical.data.EquipmentDefinition;
 import org.ywzj.rvp.tactical.data.EquipmentKind;
 import org.ywzj.rvp.tactical.item.EquipmentStackData;
+import org.ywzj.rvp.weapon.util.RVP_ObbHitUtil;
+import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 
 /**
  * 道具服务端使用入口：校验物品实例与定义、按入口构造投掷/放置/贴载具意图、冷却与去重，
@@ -66,6 +68,9 @@ public final class EquipmentService {
 
     private record Ready(ServerLevel level, long gameTime, EquipmentDefinition definition,
                          RVPEquipmentAdapter.ResolvedWeapon weapon, EquipmentStackData stackData) {}
+
+    /** 载具表面命中点与朝外法线（由载具真实 OBB 射线裁剪得到）。 */
+    private record SurfaceHit(Vec3 position, Vec3 outwardNormal) {}
 
     private record Preparation(@Nullable Ready ready, @Nullable UseResult failure) {
         static Preparation ok(Ready ready) {
@@ -122,6 +127,9 @@ public final class EquipmentService {
                     ? blockHit.getDirection().toYRot()
                     : player.getYRot();
             outcome = RVPEquipmentAdapter.spawnPlaced(ready.level(), player, ready.weapon(), position, intoSurface, yRot);
+            if (outcome.spawned() && outcome.entityId() != null) {
+                DeployedOrientationHandler.expectSurfaceNormal(outcome.entityId(), intoSurface.scale(-1.0D));
+            }
         }
         return complete(player, stack, ready, outcome);
     }
@@ -131,7 +139,7 @@ public final class EquipmentService {
      * 放置式若武器支持贴附载具（deployment_data.stick_to_vehicle=true），在玩家视线的载具表面外侧生成，
      * 压向载具使 RVP 首刻将其附着到宿主载具并跟随移动（宿主不触发地雷、不在地雷爆炸波及范围内）。
      */
-    public UseResult useOnVehicle(ServerPlayer player, ItemStack stack, Entity vehicle) {
+    public UseResult useOnVehicle(ServerPlayer player, ItemStack stack, AbstractVehicle vehicle) {
         Preparation preparation = prepare(player, stack);
         if (preparation.failure() != null) {
             return preparation.failure();
@@ -148,20 +156,45 @@ public final class EquipmentService {
         }
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F).normalize();
-        Vec3 hit = vehicle.getBoundingBox().inflate(0.1D)
-                .clip(eye, eye.add(look.scale(VEHICLE_PLACE_REACH)))
-                .orElseGet(() -> vehicle.position().add(0.0D, vehicle.getBbHeight() * 0.5D, 0.0D));
-        Vec3 outward = hit.subtract(eye);
-        if (outward.lengthSqr() < 1.0E-6D) {
-            outward = new Vec3(0.0D, 1.0D, 0.0D);
-        } else {
-            outward = outward.normalize();
-        }
-        Vec3 spawnPosition = hit.add(outward.scale(0.05D));
-        Vec3 motion = outward.scale(-PLACE_PRESS_SPEED);
+        SurfaceHit surface = findVehicleSurface(vehicle, eye, look);
+        Vec3 spawnPosition = surface.position().add(surface.outwardNormal().scale(0.05D));
+        Vec3 motion = surface.outwardNormal().scale(-PLACE_PRESS_SPEED);
         RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnOnVehicle(
                 ready.level(), player, ready.weapon(), spawnPosition, motion, player.getXRot(), player.getYRot());
+        if (outcome.spawned() && outcome.entityId() != null) {
+            DeployedOrientationHandler.expectSurfaceNormal(outcome.entityId(), surface.outwardNormal());
+        }
         return complete(player, stack, ready, outcome);
+    }
+
+    /**
+     * 求玩家视线与载具真实 OBB 的最近命中点及朝外法线；RVP 贴附判定（findStickVehicleOnSegment）
+     * 用的也是载具 OBB，所以必须按 OBB 而不是 AABB 采样，否则从 AABB 外侧 0.05 格压入 0.2 格
+     * 可能根本够不到模型表面。视线未穿过任何 OBB 时，改从 AABB 命中点朝载具中心补一次 OBB 射线。
+     */
+    private static SurfaceHit findVehicleSurface(AbstractVehicle vehicle, Vec3 eye, Vec3 look) {
+        Vec3 rayEnd = eye.add(look.scale(VEHICLE_PLACE_REACH));
+        RVP_PhysicsOnlyCollisionHelper.ObbHit hit =
+                RVP_PhysicsOnlyCollisionHelper.closestNonPhysicsOnlyHit(vehicle, eye, rayEnd);
+        if (hit != null) {
+            return new SurfaceHit(hit.position(), RVP_ObbHitUtil.faceNormalAtHit(hit.obb(), hit.position(), look));
+        }
+        Vec3 aabbHit = vehicle.getBoundingBox().inflate(0.1D).clip(eye, rayEnd)
+                .orElseGet(() -> vehicle.getBoundingBox().getCenter());
+        Vec3 center = vehicle.getBoundingBox().getCenter();
+        Vec3 inward = center.subtract(aabbHit);
+        if (inward.lengthSqr() < 1.0E-6D) {
+            inward = look;
+        } else {
+            inward = inward.normalize();
+        }
+        RVP_PhysicsOnlyCollisionHelper.ObbHit centerHit =
+                RVP_PhysicsOnlyCollisionHelper.closestNonPhysicsOnlyHit(vehicle, aabbHit, center);
+        if (centerHit != null) {
+            return new SurfaceHit(centerHit.position(),
+                    RVP_ObbHitUtil.faceNormalAtHit(centerHit.obb(), centerHit.position(), inward));
+        }
+        return new SurfaceHit(aabbHit, inward.scale(-1.0D));
     }
 
     /** 公共前置校验：物品实例、目录与定义、冷却、原生引用与 RVP 武器解析。失败时已给玩家提示。 */

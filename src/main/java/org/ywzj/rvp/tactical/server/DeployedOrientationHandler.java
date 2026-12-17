@@ -27,9 +27,16 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 public final class DeployedOrientationHandler {
 
     private static final Map<UUID, Vec3> lastFlyingPos = new HashMap<>();
+    /** 主动放置（方块面/载具表面）时已知的朝外法线，待发态首刻优先按它定姿态。 */
+    private static final Map<UUID, Vec3> expectedSurfaceNormals = new HashMap<>();
     private static final Set<UUID> handled = new HashSet<>();
 
     private DeployedOrientationHandler() {}
+
+    /** 放置入口登记弹体应贴合的表面朝外法线（载具 OBB 命中法线 / 方块命中面法线）。 */
+    public static void expectSurfaceNormal(UUID entityId, Vec3 outwardNormal) {
+        expectedSurfaceNormals.put(entityId, outwardNormal.normalize());
+    }
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
@@ -38,9 +45,10 @@ public final class DeployedOrientationHandler {
         }
         List<DeliveryLedger.DeliveryLink> links = EquipmentService.INSTANCE.deliveryLedger().allLinks();
         if (links.isEmpty()) {
-            if (!lastFlyingPos.isEmpty() || !handled.isEmpty()) {
+            if (!lastFlyingPos.isEmpty() || !handled.isEmpty() || !expectedSurfaceNormals.isEmpty()) {
                 lastFlyingPos.clear();
                 handled.clear();
+                expectedSurfaceNormals.clear();
             }
             return;
         }
@@ -62,7 +70,10 @@ public final class DeployedOrientationHandler {
                     continue;
                 }
                 Vec3 previous = lastFlyingPos.remove(id);
-                Vec3 normal = previous != null ? previous.subtract(bomb.position()) : new Vec3(0.0D, 1.0D, 0.0D);
+                Vec3 expected = expectedSurfaceNormals.remove(id);
+                Vec3 normal = expected != null
+                        ? expected
+                        : previous != null ? previous.subtract(bomb.position()) : new Vec3(0.0D, 1.0D, 0.0D);
                 DeployOrientation.PitchYaw pose = DeployOrientation.forNormal(
                         normal.x, normal.y, normal.z, bomb.getYRot());
                 bomb.setYRot(pose.yaw());
@@ -77,6 +88,9 @@ public final class DeployedOrientationHandler {
         }
         if (handled.size() > aliveLinks.size()) {
             handled.retainAll(aliveLinks);
+        }
+        if (expectedSurfaceNormals.size() > aliveLinks.size()) {
+            expectedSurfaceNormals.keySet().retainAll(aliveLinks);
         }
     }
 

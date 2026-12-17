@@ -1,0 +1,33 @@
+package org.ywzj.rvp.tactical.network;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.network.NetworkDirection;
+import net.minecraftforge.network.NetworkRegistry;
+import net.minecraftforge.network.simple.SimpleChannel;
+import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+
+public final class TacticalNetwork {
+
+    private static final String PROTOCOL = "1";
+    public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
+            .named(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "main"))
+            .networkProtocolVersion(() -> PROTOCOL)
+            .clientAcceptedVersions(PROTOCOL::equals)
+            .serverAcceptedVersions(PROTOCOL::equals)
+            .simpleChannel();
+    private static boolean initialized;
+
+    private TacticalNetwork() {}
+
+    public static void init() {
+        if (initialized) {
+            return;
+        }
+        initialized = true;
+        CHANNEL.messageBuilder(S2CEquipmentObbMap.class, 0, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CEquipmentObbMap::encode)
+                .decoder(S2CEquipmentObbMap::decode)
+                .consumerMainThread(S2CEquipmentObbMap::handle)
+                .add();
+    }
+}
