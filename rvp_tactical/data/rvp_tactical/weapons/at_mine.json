@@ -42,13 +42,19 @@
   },
   "deployment_data": {
     "enabled": true,
-    "stick_to_block": false,
-    "stick_to_vehicle": false,
+    "stick_to_block": true,
+    "stick_to_vehicle": true,
     "arm_ticks": 20,
     "proximity_trigger": true,
     "trigger_radius": 1.0,
-    "trigger_targets": ["vehicle"],
+    "trigger_targets": [
+      "vehicle"
+    ],
     "owner_immune": false,
-    "deploy_on_spawn": true
+    "deploy_on_spawn": false,
+    "chain_detonation": true
+  },
+  "tactical_data": {
+    "remote_detonatable": false
   }
 }

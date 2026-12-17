@@ -38,6 +38,17 @@ public final class EquipmentServerEvents {
                 LOGGER.info("[rvp_tactical] 原生道具 {} 已解析 RVP 武器: {}",
                         definition.id(), definition.rvpWeapon());
             }
+            if (definition.structureModel() != null) {
+                boolean present = org.ywzj.vehicle.custom.CommonAssetsManager.structureModelManager()
+                        .getStructureModel(definition.structureModel()).isPresent();
+                if (present) {
+                    LOGGER.info("[rvp_tactical] 道具 {} 结构模型已加载: {}",
+                            definition.id(), definition.structureModel());
+                } else {
+                    LOGGER.warn("[rvp_tactical] 道具 {} 结构模型缺失: {}",
+                            definition.id(), definition.structureModel());
+                }
+            }
         }
     }
 }

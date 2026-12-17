@@ -18,7 +18,8 @@ public record EquipmentDefinition(
         @Nullable ThrowSpec throwSpec,
         @Nullable ResourceLocation rvpWeapon,
         @Nullable Integer lifetimeTicks,
-        List<EquipmentComponent> components) {
+        List<EquipmentComponent> components,
+        @Nullable ResourceLocation structureModel) {
 
     public static final int SCHEMA_VERSION = 1;
 

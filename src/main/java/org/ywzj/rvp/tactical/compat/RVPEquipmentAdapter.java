@@ -65,10 +65,16 @@ public final class RVPEquipmentAdapter {
         return spawn(level, owner, weapon, spawnPosition, initialMotion, xRot, yRot);
     }
 
-    /** 放置入口：按服务端选定落位零初速提交一次 RVP 原生弹体。 */
+    /** 放置入口：按服务端选定落位与朝贴附面压入的初始运动提交一次 RVP 原生弹体（首刻触发贴附/吸附）。 */
     public static SpawnOutcome spawnPlaced(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
-                                           Vec3 spawnPosition, float yRot) {
-        return spawn(level, owner, weapon, spawnPosition, Vec3.ZERO, 0.0F, yRot);
+                                           Vec3 spawnPosition, Vec3 intoSurfaceMotion, float yRot) {
+        return spawn(level, owner, weapon, spawnPosition, intoSurfaceMotion, 0.0F, yRot);
+    }
+
+    /** 载具贴放入口：按载具表面命中点外向偏移与压向载具的初始运动提交，首刻被 RVP 弹体贴附到宿主载具。 */
+    public static SpawnOutcome spawnOnVehicle(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
+                                              Vec3 spawnPosition, Vec3 towardVehicleMotion, float xRot, float yRot) {
+        return spawn(level, owner, weapon, spawnPosition, towardVehicleMotion, xRot, yRot);
     }
 
     /**

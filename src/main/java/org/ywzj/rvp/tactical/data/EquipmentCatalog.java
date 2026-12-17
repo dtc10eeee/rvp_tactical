@@ -186,6 +186,8 @@ public final class EquipmentCatalog {
                         issues.add(new ValidationIssue(origin, "/rvp_weapon",
                                 "引用的 RVP 武器不存在: " + definition.rvpWeapon()));
                     }
+                    checkReference(issues, origin, "/structure_model", definition.structureModel(),
+                            allowedNamespaces.getOrDefault(ns, Set.of(ns, VANILLA_NAMESPACE)));
                     definitions.put(id, definition);
                 } catch (EquipmentValidationException e) {
                     issues.addAll(e.issues());

@@ -18,9 +18,9 @@ import net.minecraft.resources.ResourceLocation;
 public final class EquipmentCodec {
 
     private static final Set<String> NATIVE_KEYS =
-            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon");
+            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon", "structure_model");
     private static final Set<String> MANAGED_KEYS =
-            Set.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components", "throw");
+            Set.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components", "throw", "structure_model");
     private static final Set<String> THROW_KEYS = Set.of("speed_blocks_per_tick", "inherit_motion");
     private static final Set<String> PULSE_KEYS = Set.of("type", "id", "period_ticks", "on_ticks");
     private static final Set<String> RECOVER_KEYS = Set.of("type", "id", "access");
@@ -58,7 +58,10 @@ public final class EquipmentCodec {
                 : null;
         requireThrowMatchesKind(origin, basePath, kind, throwSpec);
         ResourceLocation weapon = JsonAccess.requireId(origin, basePath, obj, "rvp_weapon");
-        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of());
+        ResourceLocation structureModel = obj.has("structure_model")
+                ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
+                : null;
+        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of(), structureModel);
     }
 
     private static EquipmentDefinition decodeManaged(String origin, ResourceLocation id, String basePath, JsonObject obj) {
@@ -101,7 +104,10 @@ public final class EquipmentCodec {
         if (pulseCount != 1) {
             JsonAccess.fail(origin, componentsPath, "components 必须且只能包含一个 pulse");
         }
-        return new EquipmentDefinition(id, kind, cooldown, throwSpec, null, lifetime, components);
+        ResourceLocation structureModel = obj.has("structure_model")
+                ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
+                : null;
+        return new EquipmentDefinition(id, kind, cooldown, throwSpec, null, lifetime, components, structureModel);
     }
 
     private static EquipmentKind requireKind(String origin, String basePath, JsonObject obj) {
@@ -192,6 +198,9 @@ public final class EquipmentCodec {
             obj.add("throw", encodeThrow(definition.throwSpec()));
         }
         if (definition.isNative()) {
+            if (definition.structureModel() != null) {
+                obj.addProperty("structure_model", definition.structureModel().toString());
+            }
             obj.addProperty("rvp_weapon", definition.rvpWeapon().toString());
         } else {
             obj.addProperty("lifetime_ticks", definition.lifetimeTicks());
@@ -200,6 +209,9 @@ public final class EquipmentCodec {
                 components.add(encodeComponent(component));
             }
             obj.add("components", components);
+            if (definition.structureModel() != null) {
+                obj.addProperty("structure_model", definition.structureModel().toString());
+            }
         }
         return obj;
     }

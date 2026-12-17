@@ -48,8 +48,15 @@
     "arm_ticks": 0,
     "proximity_trigger": false,
     "trigger_radius": 0,
-    "trigger_targets": ["living", "vehicle"],
+    "trigger_targets": [
+      "living",
+      "vehicle"
+    ],
     "owner_immune": true,
-    "deploy_on_spawn": false
+    "deploy_on_spawn": false,
+    "chain_detonation": true
+  },
+  "tactical_data": {
+    "remote_detonatable": true
   }
 }

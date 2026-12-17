@@ -104,6 +104,17 @@ class RoundTripTest {
     }
 
     @Test
+    void structureModelRoundTrip() {
+        String mine = "{\"schema_version\":1,\"kind\":\"placeable\",\"cooldown_ticks\":10,"
+                + "\"structure_model\":\"rvp_tactical:equipment/at_mine\",\"rvp_weapon\":\"rvp_tactical:at_mine\"}";
+        ResourceLocation id = id("rvp_tactical:at_mine");
+        EquipmentDefinition original = EquipmentCodec.decode("mine.json", id, mine);
+        JsonObject encoded = EquipmentCodec.encode(original);
+        assertEquals(List.of("schema_version", "kind", "cooldown_ticks", "structure_model", "rvp_weapon"), keys(encoded));
+        assertEquals(original, EquipmentCodec.decode("mine.json", id, encoded.toString()));
+    }
+
+    @Test
     void langKeyMapping() {
         assertEquals("equipment.rvp_tactical.beacon",
                 EquipmentLang.key(new ResourceLocation("rvp_tactical:beacon")));

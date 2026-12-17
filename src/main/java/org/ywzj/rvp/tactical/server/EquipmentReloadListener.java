@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -19,11 +20,14 @@ import org.apache.logging.log4j.Logger;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
 import org.ywzj.rvp.tactical.data.EquipmentPackCollector;
 import org.ywzj.rvp.tactical.data.EquipmentValidationException;
+import org.ywzj.rvp.tactical.data.StrictJson;
 import org.ywzj.rvp.tactical.data.ValidationIssue;
+import org.ywzj.rvp.tactical.data.WeaponTraits;
 
 /**
- * 服务端道具数据重载监听：从资源管理器读取 {@code data/<ns>/tactical/manifest.json}
- * 与 {@code data/<ns>/equipment/**.json}，整批校验后发布新一代目录；失败保留上一代。
+ * 服务端道具数据重载监听：从资源管理器读取 {@code data/<ns>/tactical/manifest.json}、
+ * {@code data/<ns>/equipment/**.json} 与带 {@code tactical_data} 的 {@code data/<ns>/weapons/**.json}，
+ * 整批校验后发布新一代目录与武器层属性；失败保留上一代。
  */
 public final class EquipmentReloadListener
         extends SimplePreparableReloadListener<EquipmentReloadListener.Prepared> {
@@ -32,9 +36,11 @@ public final class EquipmentReloadListener
     private static final Logger LOGGER = LogManager.getLogger("rvp_tactical");
     /** 单个数据文件字节上限（防御性预算）。 */
     private static final int MAX_FILE_BYTES = 256 * 1024;
+    private static final String WEAPON_PREFIX = "weapons/";
 
     public record Prepared(Map<ResourceLocation, String> manifests,
                            Map<ResourceLocation, String> equipment,
+                           Map<ResourceLocation, WeaponTraits> weaponTraits,
                            List<ValidationIssue> readIssues) {
     }
 
@@ -47,7 +53,8 @@ public final class EquipmentReloadListener
                 id -> id.getPath().equals("tactical/manifest.json"), issues);
         Map<ResourceLocation, String> equipment = readAll(manager, "equipment",
                 id -> id.getPath().endsWith(".json"), issues);
-        return new Prepared(manifests, equipment, issues);
+        Map<ResourceLocation, WeaponTraits> weaponTraits = readWeaponTraits(manager, issues);
+        return new Prepared(manifests, equipment, weaponTraits, issues);
     }
 
     @Override
@@ -63,12 +70,51 @@ public final class EquipmentReloadListener
                 throw new EquipmentValidationException(issues);
             }
             ServerEquipmentCatalog.publish(catalog);
-            LOGGER.info("[rvp_tactical] 道具目录第 {} 代发布：定义 {} 份，包清单 {} 个",
-                    catalog.generation(), catalog.definitions().size(), catalog.manifests().size());
+            ServerWeaponTraits.publish(prepared.weaponTraits());
+            LOGGER.info("[rvp_tactical] 道具目录第 {} 代发布：定义 {} 份，包清单 {} 个，武器属性 {} 条",
+                    catalog.generation(), catalog.definitions().size(), catalog.manifests().size(),
+                    prepared.weaponTraits().size());
         } catch (EquipmentValidationException e) {
             LOGGER.error("[rvp_tactical] 道具目录校验失败（{} 条），保留第 {} 代目录:\n{}",
                     e.issues().size(), ServerEquipmentCatalog.current().generation(), e.getMessage());
         }
+    }
+
+    /** 读取武器 JSON 顶层可选 {@code tactical_data} 属性块（仅解析含该键的文件，其余 RVP 武器不受影响）。 */
+    private static Map<ResourceLocation, WeaponTraits> readWeaponTraits(ResourceManager manager, List<ValidationIssue> issues) {
+        Map<ResourceLocation, WeaponTraits> result = new LinkedHashMap<>();
+        Map<ResourceLocation, String> files = readAll(manager, "weapons",
+                id -> id.getPath().endsWith(".json"), issues);
+        for (Map.Entry<ResourceLocation, String> entry : files.entrySet()) {
+            String text = entry.getValue();
+            if (text == null || !text.contains("\"" + WeaponTraits.KEY + "\"")) {
+                continue;
+            }
+            ResourceLocation key = entry.getKey();
+            String path = key.getPath();
+            String origin = "data/" + key.getNamespace() + "/" + path;
+            if (!path.startsWith(WEAPON_PREFIX) || !path.endsWith(".json")
+                    || path.length() <= WEAPON_PREFIX.length() + ".json".length()) {
+                issues.add(new ValidationIssue(origin, "", "非法武器路径: " + path));
+                continue;
+            }
+            ResourceLocation weaponId = new ResourceLocation(key.getNamespace(),
+                    path.substring(WEAPON_PREFIX.length(), path.length() - ".json".length()));
+            try {
+                com.google.gson.JsonElement parsed = StrictJson.parse(origin, text);
+                if (!parsed.isJsonObject()) {
+                    issues.add(new ValidationIssue(origin, "", "武器 JSON 必须是对象"));
+                    continue;
+                }
+                WeaponTraits traits = WeaponTraits.fromWeaponJson(origin, parsed.getAsJsonObject());
+                if (traits.remoteDetonatable()) {
+                    result.put(weaponId, traits);
+                }
+            } catch (EquipmentValidationException e) {
+                issues.addAll(e.issues());
+            }
+        }
+        return result;
     }
 
     private static Map<ResourceLocation, String> readAll(ResourceManager manager, String prefix,

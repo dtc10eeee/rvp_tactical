@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -20,7 +21,7 @@ import org.ywzj.rvp.tactical.data.EquipmentKind;
 import org.ywzj.rvp.tactical.item.EquipmentStackData;
 
 /**
- * 道具服务端使用入口：校验物品实例与定义、按入口构造投掷/放置意图、冷却与去重，
+ * 道具服务端使用入口：校验物品实例与定义、按入口构造投掷/放置/贴载具意图、冷却与去重，
  * 成功后只交接一次给 RVP，并记录关联；不复制任何原生弹体逻辑。
  */
 public final class EquipmentService {
@@ -31,6 +32,10 @@ public final class EquipmentService {
     private static final double THROW_ORIGIN_OFFSET = 0.4D;
     /** 放置选取方块面的服务端最大距离，单位格。 */
     private static final double PLACE_REACH = 6.0D;
+    /** 贴载具时从玩家眼部沿视线求载具表面命中点的最大距离，单位格。 */
+    private static final double VEHICLE_PLACE_REACH = 6.0D;
+    /** 放置/贴载具时弹体压向目标表面的初始速度，单位格/Tick；只用于首刻触发 RVP 吸附/贴附。 */
+    private static final double PLACE_PRESS_SPEED = 0.2D;
 
     public enum Failure {
         NOT_READY,
@@ -40,7 +45,8 @@ public final class EquipmentService {
         UNSUPPORTED_WEAPON,
         NO_BLOCK_TARGET,
         SPAWN_FAILED,
-        NOT_SUPPORTED
+        NOT_SUPPORTED,
+        VEHICLE_PLACE_UNSUPPORTED
     }
 
     public record UseResult(boolean consumed, @Nullable UUID entityId, @Nullable Failure failure,
@@ -55,6 +61,19 @@ public final class EquipmentService {
 
         static UseResult failed(Failure failure) {
             return new UseResult(false, null, failure, 0);
+        }
+    }
+
+    private record Ready(ServerLevel level, long gameTime, EquipmentDefinition definition,
+                         RVPEquipmentAdapter.ResolvedWeapon weapon, EquipmentStackData stackData) {}
+
+    private record Preparation(@Nullable Ready ready, @Nullable UseResult failure) {
+        static Preparation ok(Ready ready) {
+            return new Preparation(ready, null);
+        }
+
+        static Preparation fail(UseResult failure) {
+            return new Preparation(null, failure);
         }
     }
 
@@ -73,42 +92,12 @@ public final class EquipmentService {
 
     /** 服务端右键使用入口（投掷式与放置式共用；放置式由服务端自行射线选取方块面）。 */
     public UseResult useItem(ServerPlayer player, ItemStack stack) {
-        EquipmentStackData stackData = EquipmentStackData.read(stack).orElse(null);
-        if (stackData == null) {
-            return fail(player, Failure.INVALID_STACK, "message.rvp_tactical.invalid_stack");
+        Preparation preparation = prepare(player, stack);
+        if (preparation.failure() != null) {
+            return preparation.failure();
         }
-        EquipmentCatalog catalog = ServerEquipmentCatalog.current();
-        if (catalog.generation() <= 0) {
-            return fail(player, Failure.NOT_READY, "message.rvp_tactical.not_ready");
-        }
-        EquipmentDefinition definition = catalog.definition(stackData.definition()).orElse(null);
-        if (definition == null) {
-            return fail(player, Failure.UNKNOWN_DEFINITION, "message.rvp_tactical.unknown_definition");
-        }
-        if (!(player.level() instanceof ServerLevel level)) {
-            return UseResult.failed(Failure.NOT_READY);
-        }
-        long gameTime = level.getGameTime();
-        if (!cooldown.ready(player.getUUID(), definition.id(), gameTime)) {
-            long remaining = cooldown.remaining(player.getUUID(), definition.id(), gameTime);
-            player.displayClientMessage(Component.translatable("message.rvp_tactical.cooldown",
-                    (remaining + 19L) / 20L), true);
-            return new UseResult(false, null, Failure.COOLDOWN, (int) remaining);
-        }
-        if (!definition.isNative()) {
-            return fail(player, Failure.NOT_SUPPORTED, "message.rvp_tactical.not_supported");
-        }
-        RVPEquipmentAdapter.ResolvedWeapon weapon =
-                RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).orElse(null);
-        if (weapon == null) {
-            return fail(player, Failure.UNSUPPORTED_WEAPON, "message.rvp_tactical.unsupported_weapon");
-        }
-        if (stackData.isPreview()) {
-            // 创造栏预览栈首次合法使用时由服务端分配实例 UUID 转为实物。
-            stackData = new EquipmentStackData(stackData.definition(), UUID.randomUUID(), 1);
-            EquipmentStackData.write(stack, stackData);
-        }
-
+        Ready ready = preparation.ready();
+        EquipmentDefinition definition = ready.definition();
         RVPEquipmentAdapter.SpawnOutcome outcome;
         if (definition.kind() == EquipmentKind.THROWABLE) {
             Vec3 look = player.getViewVector(1.0F).normalize();
@@ -117,7 +106,7 @@ public final class EquipmentService {
             if (definition.throwSpec().inheritMotion()) {
                 motion = motion.add(player.getDeltaMovement());
             }
-            outcome = RVPEquipmentAdapter.spawnThrow(level, player, weapon, origin, motion,
+            outcome = RVPEquipmentAdapter.spawnThrow(ready.level(), player, ready.weapon(), origin, motion,
                     player.getXRot(), player.getYRot());
         } else {
             HitResult hit = player.pick(PLACE_REACH, 1.0F, false);
@@ -127,32 +116,117 @@ public final class EquipmentService {
             Vec3i normal = blockHit.getDirection().getNormal();
             Vec3 position = blockHit.getLocation()
                     .add(normal.getX() * 0.05D, normal.getY() * 0.05D, normal.getZ() * 0.05D);
+            Vec3 intoSurface = new Vec3(normal.getX(), normal.getY(), normal.getZ())
+                    .scale(-PLACE_PRESS_SPEED);
             float yRot = blockHit.getDirection().getAxis().isHorizontal()
                     ? blockHit.getDirection().toYRot()
                     : player.getYRot();
-            outcome = RVPEquipmentAdapter.spawnPlaced(level, player, weapon, position, yRot);
+            outcome = RVPEquipmentAdapter.spawnPlaced(ready.level(), player, ready.weapon(), position, intoSurface, yRot);
         }
-
-        if (!outcome.spawned()) {
-            LOGGER.warn("[rvp_tactical] 投放失败：玩家={} 定义={} 状态={}",
-                    player.getUUID(), definition.id(), outcome.status());
-            return fail(player, Failure.SPAWN_FAILED, "message.rvp_tactical.spawn_failed");
-        }
-
-        UUID entityId = outcome.entityId();
-        if (!player.getAbilities().instabuild) {
-            stack.shrink(1);
-        }
-        cooldown.mark(player.getUUID(), definition.id(), gameTime, definition.cooldownTicks());
-        cooldown.prune(gameTime);
-        ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(), definition.id(),
-                stackData.instance(), entityId, level.dimension().location(), gameTime));
-        player.displayClientMessage(Component.translatable("message.rvp_tactical.deployed"), true);
-        return UseResult.ok(entityId);
+        return complete(player, stack, ready, outcome);
     }
 
     /**
-     * 遥控起爆：按投放先后引爆自己在本维度最早的一枚有效 C4（旧版 FMUR 语义，一次一台）。
+     * 手持战术道具右键载具（已由交互事件拦截上车）：投掷式按普通投掷使用；
+     * 放置式若武器支持贴附载具（deployment_data.stick_to_vehicle=true），在玩家视线的载具表面外侧生成，
+     * 压向载具使 RVP 首刻将其附着到宿主载具并跟随移动（宿主不触发地雷、不在地雷爆炸波及范围内）。
+     */
+    public UseResult useOnVehicle(ServerPlayer player, ItemStack stack, Entity vehicle) {
+        Preparation preparation = prepare(player, stack);
+        if (preparation.failure() != null) {
+            return preparation.failure();
+        }
+        Ready ready = preparation.ready();
+        EquipmentDefinition definition = ready.definition();
+        if (definition.kind() == EquipmentKind.THROWABLE) {
+            // C4 等投掷式：对着载具右键就是扔出去
+            return useItem(player, stack);
+        }
+        var deployment = ready.weapon().data().getDeploymentData();
+        if (deployment == null || !deployment.isEnabled() || !deployment.isStickToVehicle()) {
+            return fail(player, Failure.VEHICLE_PLACE_UNSUPPORTED, "message.rvp_tactical.vehicle_place_unsupported");
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getViewVector(1.0F).normalize();
+        Vec3 hit = vehicle.getBoundingBox().inflate(0.1D)
+                .clip(eye, eye.add(look.scale(VEHICLE_PLACE_REACH)))
+                .orElseGet(() -> vehicle.position().add(0.0D, vehicle.getBbHeight() * 0.5D, 0.0D));
+        Vec3 outward = hit.subtract(eye);
+        if (outward.lengthSqr() < 1.0E-6D) {
+            outward = new Vec3(0.0D, 1.0D, 0.0D);
+        } else {
+            outward = outward.normalize();
+        }
+        Vec3 spawnPosition = hit.add(outward.scale(0.05D));
+        Vec3 motion = outward.scale(-PLACE_PRESS_SPEED);
+        RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnOnVehicle(
+                ready.level(), player, ready.weapon(), spawnPosition, motion, player.getXRot(), player.getYRot());
+        return complete(player, stack, ready, outcome);
+    }
+
+    /** 公共前置校验：物品实例、目录与定义、冷却、原生引用与 RVP 武器解析。失败时已给玩家提示。 */
+    private Preparation prepare(ServerPlayer player, ItemStack stack) {
+        EquipmentStackData stackData = EquipmentStackData.read(stack).orElse(null);
+        if (stackData == null) {
+            return Preparation.fail(fail(player, Failure.INVALID_STACK, "message.rvp_tactical.invalid_stack"));
+        }
+        EquipmentCatalog catalog = ServerEquipmentCatalog.current();
+        if (catalog.generation() <= 0) {
+            return Preparation.fail(fail(player, Failure.NOT_READY, "message.rvp_tactical.not_ready"));
+        }
+        EquipmentDefinition definition = catalog.definition(stackData.definition()).orElse(null);
+        if (definition == null) {
+            return Preparation.fail(fail(player, Failure.UNKNOWN_DEFINITION, "message.rvp_tactical.unknown_definition"));
+        }
+        if (!(player.level() instanceof ServerLevel level)) {
+            return Preparation.fail(UseResult.failed(Failure.NOT_READY));
+        }
+        long gameTime = level.getGameTime();
+        if (!cooldown.ready(player.getUUID(), definition.id(), gameTime)) {
+            long remaining = cooldown.remaining(player.getUUID(), definition.id(), gameTime);
+            player.displayClientMessage(Component.translatable("message.rvp_tactical.cooldown",
+                    (remaining + 19L) / 20L), true);
+            return Preparation.fail(new UseResult(false, null, Failure.COOLDOWN, (int) remaining));
+        }
+        if (!definition.isNative()) {
+            return Preparation.fail(fail(player, Failure.NOT_SUPPORTED, "message.rvp_tactical.not_supported"));
+        }
+        RVPEquipmentAdapter.ResolvedWeapon weapon =
+                RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).orElse(null);
+        if (weapon == null) {
+            return Preparation.fail(fail(player, Failure.UNSUPPORTED_WEAPON, "message.rvp_tactical.unsupported_weapon"));
+        }
+        return Preparation.ok(new Ready(level, gameTime, definition, weapon, stackData));
+    }
+
+    /** 公共收尾：只在 SPAWNED 时扣物（创造不扣）、记冷却、写关联并提示。 */
+    private UseResult complete(ServerPlayer player, ItemStack stack, Ready ready,
+                               RVPEquipmentAdapter.SpawnOutcome outcome) {
+        if (!outcome.spawned()) {
+            LOGGER.warn("[rvp_tactical] 投放失败：玩家={} 定义={} 状态={}",
+                    player.getUUID(), ready.definition().id(), outcome.status());
+            return fail(player, Failure.SPAWN_FAILED, "message.rvp_tactical.spawn_failed");
+        }
+        EquipmentStackData stackData = ready.stackData();
+        if (stackData.isPreview()) {
+            // 创造栏预览栈首次合法使用时由服务端分配实例 UUID 转为实物。
+            stackData = new EquipmentStackData(stackData.definition(), UUID.randomUUID(), 1);
+            EquipmentStackData.write(stack, stackData);
+        }
+        if (!player.getAbilities().instabuild) {
+            stack.shrink(1);
+        }
+        cooldown.mark(player.getUUID(), ready.definition().id(), ready.gameTime(), ready.definition().cooldownTicks());
+        cooldown.prune(ready.gameTime());
+        ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(), ready.definition().id(),
+                stackData.instance(), outcome.entityId(), ready.level().dimension().location(), ready.gameTime()));
+        player.displayClientMessage(Component.translatable("message.rvp_tactical.deployed"), true);
+        return UseResult.ok(outcome.entityId());
+    }
+
+    /**
+     * 遥控起爆：按投放先后引爆自己在本维度最早的一枚有效遥控炸弹（武器层 {@code tactical_data.remote_detonatable=true}，
+     * 旧版 FMUR 语义，一次一台）。未开启该武器属性的道具（如压炸地雷）不受遥控器控制，对应关联保持原样。
      * 关联指向的实体已消失时先清掉失效项再尝试下一枚；没有可引爆目标时提示并返回 false。
      */
     public boolean triggerRemote(ServerPlayer player) {
@@ -160,7 +234,15 @@ public final class EquipmentService {
             return false;
         }
         ResourceLocation dimension = level.dimension().location();
+        EquipmentCatalog catalog = ServerEquipmentCatalog.current();
         for (DeliveryLedger.DeliveryLink link : ledger.linksOf(player.getUUID(), dimension)) {
+            EquipmentDefinition definition = catalog.definition(link.definitionId()).orElse(null);
+            if (definition == null || !definition.isNative()) {
+                continue;
+            }
+            if (!ServerWeaponTraits.of(definition.rvpWeapon()).remoteDetonatable()) {
+                continue;
+            }
             if (level.getEntity(link.entityId()) == null) {
                 ledger.unlink(player.getUUID(), link.entityId());
                 continue;

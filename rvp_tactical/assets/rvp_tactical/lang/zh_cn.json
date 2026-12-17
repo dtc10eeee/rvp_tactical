@@ -13,6 +13,7 @@
   "message.rvp_tactical.unsupported_weapon": "引用的 RVP 武器不可用",
   "message.rvp_tactical.no_block_target": "请对准方块使用",
   "message.rvp_tactical.spawn_failed": "投放失败",
+  "message.rvp_tactical.vehicle_place_unsupported": "该道具不能放置在载具上",
   "message.rvp_tactical.deployed": "已投放",
   "message.rvp_tactical.not_supported": "该道具暂不支持使用"
 }

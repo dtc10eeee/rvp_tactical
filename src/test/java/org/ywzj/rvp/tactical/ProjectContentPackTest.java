@@ -62,11 +62,13 @@ class ProjectContentPackTest {
         assertTrue(c4Def.isNative());
         assertEquals(EquipmentKind.THROWABLE, c4Def.kind());
         assertEquals(new ResourceLocation("rvp_tactical:c4"), c4Def.rvpWeapon());
+        assertEquals(new ResourceLocation("rvp_tactical:equipment/c4"), c4Def.structureModel());
 
         EquipmentDefinition mineDef = catalog.definition(new ResourceLocation("rvp_tactical:at_mine")).orElseThrow();
         assertTrue(mineDef.isNative());
         assertEquals(EquipmentKind.PLACEABLE, mineDef.kind());
         assertEquals(new ResourceLocation("rvp_tactical:at_mine"), mineDef.rvpWeapon());
+        assertEquals(new ResourceLocation("rvp_tactical:equipment/at_mine"), mineDef.structureModel());
     }
 
     @Test
@@ -98,6 +100,9 @@ class ProjectContentPackTest {
         // 模型文件本身必须是严格合法 JSON
         json("assets/rvp_tactical/models/bedrock/equipment/c4.json");
         json("assets/rvp_tactical/models/bedrock/equipment/at_mine.json");
+        // 压炸/弹药命中判定用结构模型（LV 结构模型目录 data/<ns>/models/bedrock/*.structure.json）
+        json("data/rvp_tactical/models/bedrock/equipment/at_mine.structure.json");
+        json("data/rvp_tactical/models/bedrock/equipment/c4.structure.json");
 
         assertTrue(read("assets/rvp_tactical/lang/zh_cn.json").contains("equipment.rvp_tactical.c4"));
         assertTrue(read("assets/rvp_tactical/lang/zh_cn.json").contains("equipment.rvp_tactical.at_mine"));
@@ -115,7 +120,10 @@ class ProjectContentPackTest {
         assertEquals(true, deployment.get("stick_to_vehicle").getAsBoolean());
         assertEquals(false, deployment.get("proximity_trigger").getAsBoolean());
         assertEquals(false, deployment.get("deploy_on_spawn").getAsBoolean());
+        assertEquals(true, deployment.get("chain_detonation").getAsBoolean());
         assertEquals(0, weapon.getAsJsonObject("fuse_data").get("entity_collision_safe_tick").getAsInt());
+        JsonObject tactical = weapon.getAsJsonObject("tactical_data");
+        assertEquals(true, tactical.get("remote_detonatable").getAsBoolean(), "C4 由武器层属性允许遥控起爆");
     }
 
     @Test
@@ -125,16 +133,20 @@ class ProjectContentPackTest {
         assertExplosion(weapon);
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
-        assertEquals(true, deployment.get("deploy_on_spawn").getAsBoolean());
+        // 压炸由 RVP 的 AABB 接近触发（proximity_trigger + trigger_radius），OBB 仅用于被弹药命中
         assertEquals(true, deployment.get("proximity_trigger").getAsBoolean());
-        assertEquals(false, deployment.get("stick_to_block").getAsBoolean());
-        assertEquals(false, deployment.get("stick_to_vehicle").getAsBoolean());
+        assertEquals(1.0, deployment.get("trigger_radius").getAsDouble());
+        assertEquals(20, deployment.get("arm_ticks").getAsInt());
+        assertEquals(true, deployment.get("chain_detonation").getAsBoolean(), "地雷需可被殉爆/带动周围殉爆");
+        assertEquals(true, deployment.get("stick_to_block").getAsBoolean(), "放置到地面吸附");
+        assertEquals(true, deployment.get("stick_to_vehicle").getAsBoolean(), "可贴放到载具上");
+        assertEquals(false, deployment.get("deploy_on_spawn").getAsBoolean(), "靠首刻碰撞吸附/贴附进入待发态");
         assertEquals(false, deployment.get("owner_immune").getAsBoolean(), "压炸地雷不应免疫任何车辆（含己方）");
-        assertTrue(deployment.get("trigger_radius").getAsDouble() > 0
-                && deployment.get("trigger_radius").getAsDouble() <= 1.5);
         JsonArray targets = deployment.getAsJsonArray("trigger_targets");
         assertEquals(1, targets.size());
         assertEquals("vehicle", targets.get(0).getAsString());
         assertFalse(weapon.getAsJsonObject("fuse_data").has("entity_collision_safe_tick"));
+        JsonObject tactical = weapon.getAsJsonObject("tactical_data");
+        assertEquals(false, tactical.get("remote_detonatable").getAsBoolean(), "地雷不受遥控起爆器控制");
     }
 }
