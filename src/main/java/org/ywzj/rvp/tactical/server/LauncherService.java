@@ -121,6 +121,14 @@ public final class LauncherService {
             }
             lockTarget = candidate;
         }
+        if (lockTarget != null) {
+            double dx = lockTarget.getX() - player.getX();
+            double dz = lockTarget.getZ() - player.getZ();
+            if (!LauncherSpec.meetsMinRange(mode, Math.sqrt(dx * dx + dz * dz))) {
+                message(player, "message.rvp_gadget.launcher_too_close");
+                return;
+            }
+        }
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F).normalize();
         Vec3 spawnPos = eye.add(localOffset(player, look, spec.muzzleOffset()));

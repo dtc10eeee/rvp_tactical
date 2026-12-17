@@ -32,11 +32,15 @@ import org.ywzj.rvp.tactical.network.C2SLauncherAction;
 import org.ywzj.rvp.tactical.network.S2CLauncherState;
 import org.ywzj.rvp.tactical.network.TacticalNetwork;
 import org.ywzj.rvp.weapon.data.RVP_WeaponData;
+import org.ywzj.rvp.client.state.RVP_ClientHitlState;
 import org.ywzj.vehicle.client.render.animation.util.PoseBlenders;
+import org.ywzj.vehicle.client.shader.ThermalHandler;
+import org.ywzj.vehicle.vehicle.LocalVehiclePlayer;
 
 /**
  * 客户端发射器状态机：持有/切枪（equip/holster）、右键瞄准（aim_in/aim_out + scope_ready 切镜片）、
- * 左键发射（fire）、R 装填（reload）、Z 倍率、X 切模式、N 热成像（仅开镜可用）、锁定追踪与 HUD 数据。
+ * 左键发射（fire）、R 装填（reload）、Z 倍率、X 切模式、N 热成像（仅开镜可用，直接启用 LV/RVP 热成像后处理）、
+ * 锁定追踪与 HUD 数据。
  */
 public final class LauncherClientState {
 
@@ -73,7 +77,11 @@ public final class LauncherClientState {
 
     private static double lockScreenX = -1.0D;
     private static double lockScreenY = -1.0D;
+    private static double lockBoxX = -1.0D;
+    private static double lockBoxY = -1.0D;
     private static boolean lockScreenValid;
+    private static boolean lockBoxValid;
+    private static boolean thermalOwned;
 
     private LauncherClientState() {}
 
@@ -81,6 +89,7 @@ public final class LauncherClientState {
     }
 
     public static void reset() {
+        releaseThermal();
         currentDefId = null;
         currentSpec = null;
         mode = "";
@@ -99,6 +108,7 @@ public final class LauncherClientState {
         lockState = null;
         lockResult = LauncherSeeker.Result.NONE;
         lockScreenValid = false;
+        lockBoxValid = false;
     }
 
     public static void tick() {
@@ -161,7 +171,11 @@ public final class LauncherClientState {
                     startState(AnimState.AIM_IN, now);
                 }
                 if (state == AnimState.AIM_IN) {
+                    boolean wasActive = scopeActive;
                     scopeActive = elapsedSeconds(stateStartNanos, now) >= scopeReadySeconds();
+                    if (scopeActive && !wasActive && currentSpec.thermalAvailable() && currentSpec.thermalDefaultOn()) {
+                        thermalOn = true;
+                    }
                 } else if (state == AnimState.FIRE) {
                     scopeActive = true;
                     if (elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "fire", 0.8D)) {
@@ -200,6 +214,7 @@ public final class LauncherClientState {
         updateAnimator(mc, now, mainStack, player);
         handleInput(mc, player, using, now);
         updateLock(mc, player, using);
+        syncThermal();
     }
 
     private static void startState(AnimState next, long now) {
@@ -555,10 +570,64 @@ public final class LauncherClientState {
         return lockScreenValid;
     }
 
-    public static void setLockScreen(double x, double y, boolean valid) {
+    public static double lockBoxX() {
+        return lockBoxX;
+    }
+
+    public static double lockBoxY() {
+        return lockBoxY;
+    }
+
+    public static boolean lockBoxValid() {
+        return lockBoxValid;
+    }
+
+    public static void setLockScreen(double x, double y, double boxX, double boxY,
+                                     boolean valid, boolean boxValid) {
         lockScreenX = x;
         lockScreenY = y;
+        lockBoxX = boxX;
+        lockBoxY = boxY;
         lockScreenValid = valid;
+        lockBoxValid = boxValid && valid;
+    }
+
+    /**
+     * 发射器热成像直接复用 LV 的热成像后处理管线（含 RVP 调色阶段）：
+     * 开镜并开启热成像时激活 ThermalHandler，载具炮镜自身的热成像交给 LV 控制，两者互不抢占。
+     * LV 的 LocalVehiclePlayer 每刻都会在非载具炮镜时关闭热成像，所以需在 tick 末尾与渲染前重复断言。
+     */
+    public static void syncThermal() {
+        if (currentSpec == null) {
+            releaseThermal();
+            return;
+        }
+        if (RVP_ClientHitlState.isActive()) {
+            return;
+        }
+        LocalVehiclePlayer lvp = LocalVehiclePlayer.instance;
+        if (lvp != null && lvp.onVehicle() && lvp.viewType == LocalVehiclePlayer.ViewType.SCOPE) {
+            thermalOwned = false;
+            return;
+        }
+        boolean want = scopeActive && thermalOn() && currentSpec.thermalAvailable();
+        if (want) {
+            if (!ThermalHandler.isActive()) {
+                ThermalHandler.setActive(true);
+            }
+            thermalOwned = true;
+        } else {
+            releaseThermal();
+        }
+    }
+
+    public static void releaseThermal() {
+        if (thermalOwned) {
+            thermalOwned = false;
+            if (ThermalHandler.isActive()) {
+                ThermalHandler.setActive(false);
+            }
+        }
     }
 
     @Nullable

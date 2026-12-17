@@ -20,7 +20,8 @@ final class LauncherCodec {
             "fire_modes", "default_mode", "magazine_size", "reload_ticks", "fire_interval_ticks", "prepare_ticks",
             "ammo_item", "zoom_levels", "default_zoom_index", "thermal", "lock", "muzzle_offset", "backblast",
             "animations", "ui");
-    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon");
+    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "scope_icon", "min_range");
+    private static final Set<String> SCOPE_ICONS = Set.of("top", "direct");
     private static final Set<String> THERMAL_KEYS = Set.of("available", "default_on");
     private static final Set<String> LOCK_KEYS = Set.of("required", "targets");
     private static final Set<String> BACKBLAST_KEYS = Set.of("enabled", "length", "damage", "particle_count");
@@ -28,16 +29,17 @@ final class LauncherCodec {
     private static final Set<String> CLIP_KEYS = Set.of("idle", "equip", "aim_in", "aim_out", "fire", "reload", "holster");
     private static final Set<String> EVENT_KEYS = Set.of("scope_ready", "launch", "reload_insert", "reload_complete");
     private static final Set<String> UI_KEYS = Set.of("scope", "lock");
-    private static final Set<String> SCOPE_KEYS = Set.of("day", "thermal");
-    private static final Set<String> LOCK_UI_KEYS = Set.of("brackets", "bar", "distance", "frames");
+    private static final Set<String> SCOPE_KEYS = Set.of("layout", "day", "overlay");
+    private static final Set<String> LOCK_UI_KEYS = Set.of("brackets", "bar", "distance");
     private static final Set<String> BRACKET_KEYS = Set.of(
             "min_half_w", "min_half_h", "max_half_w", "max_half_h", "corner_w", "corner_h", "line_width",
-            "color", "locked_color", "blink_ticks", "crosshair_from", "show_from");
+            "color", "blink_ticks", "crosshair_from");
     private static final Set<String> BAR_KEYS = Set.of(
             "width", "height", "offset_x", "offset_y", "bg_color", "fill_color");
-    private static final Set<String> DISTANCE_KEYS = Set.of("format", "offset_x", "offset_y", "color");
-    private static final Set<String> FRAME_KEYS = Set.of("until", "texture", "size");
+    private static final Set<String> DISTANCE_KEYS = Set.of(
+            "format", "empty", "offset_x", "offset_y", "color", "blocked_color");
     private static final Pattern TEXTURE = Pattern.compile("^[a-z0-9_.-]+:textures/.+[.]png$");
+    private static final Pattern DISTANCE_FORMAT = Pattern.compile(".*%\\.[0-9]f.*");
     private static final Set<String> TARGET_CATEGORIES = Set.of("air_vehicle", "ground_vehicle", "any_vehicle", "living");
 
     private LauncherCodec() {}
@@ -72,7 +74,19 @@ final class LauncherCodec {
                 JsonAccess.fail(origin, JsonAccess.child(modePath, "name_key"), "name_key 长度必须在 1..128");
             }
             ResourceLocation weapon = JsonAccess.requireId(origin, modePath, modeObj, "rvp_weapon");
-            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon));
+            String scopeIcon = null;
+            if (modeObj.has("scope_icon")) {
+                scopeIcon = JsonAccess.requireString(origin, modePath, modeObj, "scope_icon");
+                if (!SCOPE_ICONS.contains(scopeIcon)) {
+                    JsonAccess.fail(origin, JsonAccess.child(modePath, "scope_icon"),
+                            "scope_icon 只接受 top 或 direct: " + scopeIcon);
+                }
+            }
+            double minRange = modeObj.has("min_range")
+                    ? JsonAccess.requireDoubleValue(origin, JsonAccess.child(modePath, "min_range"),
+                    modeObj.get("min_range"), 0.0, false, 1024.0)
+                    : 0.0D;
+            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon, scopeIcon, minRange));
         }
         String defaultMode = JsonAccess.requireString(origin, basePath, obj, "default_mode");
         if (!modeIds.contains(defaultMode)) {
@@ -210,10 +224,6 @@ final class LauncherCodec {
         if (obj.has("ui")) {
             ui = decodeUi(origin, JsonAccess.child(basePath, "ui"), obj.get("ui"));
         }
-        if (thermalAvailable && (ui == null || ui.scope().thermalTexture() == null)) {
-            JsonAccess.fail(origin, JsonAccess.child(basePath, "ui"),
-                    "thermal.available=true 时 ui.scope.thermal 必须提供热成像贴图");
-        }
         return new LauncherSpec(modes, defaultMode, magazine, reloadTicks, fireInterval, prepareTicks, ammoItem,
                 zoomLevels, defaultZoom, thermalAvailable, thermalDefaultOn, lockRequired, lockTargets,
                 muzzle, backblast, new LauncherSpec.AnimationSpec(clips, events), ui);
@@ -239,13 +249,21 @@ final class LauncherCodec {
         String scopePath = JsonAccess.child(basePath, "scope");
         JsonObject scope = JsonAccess.requireObject(origin, scopePath, obj.get("scope"));
         JsonAccess.requireOnlyKeys(origin, scopePath, scope, SCOPE_KEYS);
-        JsonAccess.requirePresent(origin, scopePath, scope, "day");
+        JsonAccess.requirePresent(origin, scopePath, scope, "layout", "day");
+        String layout = JsonAccess.requireString(origin, scopePath, scope, "layout");
+        if (!LauncherSpec.LAYOUT_MCHR_CLU.equals(layout) && !LauncherSpec.LAYOUT_MCHR_SEEKER.equals(layout)) {
+            JsonAccess.fail(origin, JsonAccess.child(scopePath, "layout"),
+                    "layout 只接受 " + LauncherSpec.LAYOUT_MCHR_CLU + " 或 " + LauncherSpec.LAYOUT_MCHR_SEEKER + ": " + layout);
+        }
         ResourceLocation day = decodeTexture(origin, JsonAccess.child(scopePath, "day"),
                 JsonAccess.requireString(origin, scopePath, scope, "day"));
-        ResourceLocation thermal = scope.has("thermal")
-                ? decodeTexture(origin, JsonAccess.child(scopePath, "thermal"),
-                JsonAccess.requireString(origin, scopePath, scope, "thermal"))
+        ResourceLocation overlay = scope.has("overlay")
+                ? decodeTexture(origin, JsonAccess.child(scopePath, "overlay"),
+                JsonAccess.requireString(origin, scopePath, scope, "overlay"))
                 : null;
+        if (LauncherSpec.LAYOUT_MCHR_CLU.equals(layout) && overlay == null) {
+            JsonAccess.fail(origin, JsonAccess.child(scopePath, "overlay"), "mchr_clu 布局必须提供状态图标叠加片 overlay");
+        }
 
         LauncherSpec.LockUi lock = null;
         if (obj.has("lock")) {
@@ -264,12 +282,10 @@ final class LauncherCodec {
                         doubleField(origin, path, b, "max_half_h", 1.0, 1024.0, 70.0),
                         doubleField(origin, path, b, "corner_w", 1.0, 256.0, 10.0),
                         doubleField(origin, path, b, "corner_h", 1.0, 256.0, 6.0),
-                        intField(origin, path, b, "line_width", 1, 16, 2),
-                        colorField(origin, path, b, "color", 0xFF3CFF8C),
-                        colorField(origin, path, b, "locked_color", 0xFFFFD24A),
-                        intField(origin, path, b, "blink_ticks", 0, 40, 6),
-                        doubleField(origin, path, b, "crosshair_from", 0.0, 1.0, 0.5),
-                        doubleField(origin, path, b, "show_from", 0.0, 1.0, 0.0));
+                        intField(origin, path, b, "line_width", 1, 16, 1),
+                        colorField(origin, path, b, "color", 0xA0FFFFFF),
+                        intField(origin, path, b, "blink_ticks", 0, 40, 3),
+                        doubleField(origin, path, b, "crosshair_from", 0.0, 1.0, 0.5));
             }
             LauncherSpec.Bar bar = null;
             if (lockObj.has("bar")) {
@@ -280,9 +296,9 @@ final class LauncherCodec {
                         intField(origin, path, b, "width", 1, 1024, 40),
                         intField(origin, path, b, "height", 1, 64, 5),
                         intField(origin, path, b, "offset_x", -2048, 2048, 0),
-                        intField(origin, path, b, "offset_y", -2048, 2048, 40),
-                        colorField(origin, path, b, "bg_color", 0xFF202A24),
-                        colorField(origin, path, b, "fill_color", 0xFF3CFF8C));
+                        intField(origin, path, b, "offset_y", -2048, 2048, 41),
+                        colorField(origin, path, b, "bg_color", 0xFF28D448),
+                        colorField(origin, path, b, "fill_color", 0xFFDF0408));
             }
             LauncherSpec.DistanceText distance = null;
             if (lockObj.has("distance")) {
@@ -291,49 +307,22 @@ final class LauncherCodec {
                 JsonAccess.requireOnlyKeys(origin, path, d, DISTANCE_KEYS);
                 String format = d.has("format")
                         ? JsonAccess.requireString(origin, path, d, "format")
-                        : "[%.1f]";
-                if (!format.contains("%.1f")) {
-                    JsonAccess.fail(origin, JsonAccess.child(path, "format"), "format 必须包含 %.1f");
+                        : "[%.2f]";
+                if (!DISTANCE_FORMAT.matcher(format).matches()) {
+                    JsonAccess.fail(origin, JsonAccess.child(path, "format"), "format 必须包含 %.<n>f 占位符");
                 }
-                distance = new LauncherSpec.DistanceText(format,
+                String empty = d.has("empty")
+                        ? JsonAccess.requireString(origin, path, d, "empty")
+                        : "[--.--]";
+                distance = new LauncherSpec.DistanceText(format, empty,
                         intField(origin, path, d, "offset_x", -2048, 2048, 0),
-                        intField(origin, path, d, "offset_y", -2048, 2048, 30),
-                        colorField(origin, path, d, "color", 0xFF3CFF8C));
+                        intField(origin, path, d, "offset_y", -2048, 2048, 50),
+                        colorField(origin, path, d, "color", 0xFF28D448),
+                        colorField(origin, path, d, "blocked_color", 0xFFDF0408));
             }
-            List<LauncherSpec.Frame> frames = new ArrayList<>();
-            if (lockObj.has("frames")) {
-                String path = JsonAccess.child(lockPath, "frames");
-                JsonArray array = JsonAccess.requireArray(origin, path, lockObj.get("frames"));
-                if (array.isEmpty() || array.size() > 32) {
-                    JsonAccess.fail(origin, path, "frames 数量必须在 1..32");
-                }
-                double lastUntil = -1.0D;
-                for (int i = 0; i < array.size(); i++) {
-                    String framePath = JsonAccess.index(path, i);
-                    JsonObject f = JsonAccess.requireObject(origin, framePath, array.get(i));
-                    JsonAccess.requireOnlyKeys(origin, framePath, f, FRAME_KEYS);
-                    JsonAccess.requirePresent(origin, framePath, f, "until", "texture");
-                    double until = JsonAccess.requireDoubleValue(origin, JsonAccess.child(framePath, "until"),
-                            JsonAccess.requireField(origin, framePath, f, "until"), 0.0, true, 1.0);
-                    if (until <= lastUntil) {
-                        JsonAccess.fail(origin, JsonAccess.child(framePath, "until"), "frames 的 until 必须严格递增");
-                    }
-                    lastUntil = until;
-                    ResourceLocation texture = decodeTexture(origin, JsonAccess.child(framePath, "texture"),
-                            JsonAccess.requireString(origin, framePath, f, "texture"));
-                    double size = f.has("size")
-                            ? JsonAccess.requireDoubleValue(origin, JsonAccess.child(framePath, "size"),
-                            f.get("size"), 8.0, false, 2048.0)
-                            : 128.0D;
-                    frames.add(new LauncherSpec.Frame(until, texture, size));
-                }
-                if (lastUntil < 1.0D) {
-                    JsonAccess.fail(origin, JsonAccess.child(path, "last/until"), "frames 最后一档 until 必须为 1.0");
-                }
-            }
-            lock = new LauncherSpec.LockUi(brackets, bar, distance, frames);
+            lock = new LauncherSpec.LockUi(brackets, bar, distance);
         }
-        return new LauncherSpec.UiSpec(new LauncherSpec.ScopeUi(day, thermal), lock);
+        return new LauncherSpec.UiSpec(new LauncherSpec.ScopeUi(layout, day, overlay), lock);
     }
 
     private static ResourceLocation decodeTexture(String origin, String path, String raw) {
@@ -385,6 +374,12 @@ final class LauncherCodec {
             m.addProperty("id", mode.id());
             m.addProperty("name_key", mode.nameKey());
             m.addProperty("rvp_weapon", mode.weapon().toString());
+            if (mode.scopeIcon() != null) {
+                m.addProperty("scope_icon", mode.scopeIcon());
+            }
+            if (mode.minRange() > 0.0D) {
+                m.addProperty("min_range", mode.minRange());
+            }
             modes.add(m);
         }
         obj.add("fire_modes", modes);
@@ -444,9 +439,10 @@ final class LauncherCodec {
     private static JsonObject encodeUi(LauncherSpec.UiSpec ui) {
         JsonObject obj = new JsonObject();
         JsonObject scope = new JsonObject();
+        scope.addProperty("layout", ui.scope().layout());
         scope.addProperty("day", ui.scope().dayTexture().toString());
-        if (ui.scope().thermalTexture() != null) {
-            scope.addProperty("thermal", ui.scope().thermalTexture().toString());
+        if (ui.scope().overlayTexture() != null) {
+            scope.addProperty("overlay", ui.scope().overlayTexture().toString());
         }
         obj.add("scope", scope);
         if (ui.lock() != null) {
@@ -462,10 +458,8 @@ final class LauncherCodec {
                 b.addProperty("corner_h", br.cornerHeight());
                 b.addProperty("line_width", br.lineWidth());
                 b.addProperty("color", String.format("#%08X", br.color()));
-                b.addProperty("locked_color", String.format("#%08X", br.lockedColor()));
                 b.addProperty("blink_ticks", br.blinkTicks());
                 b.addProperty("crosshair_from", br.crosshairFrom());
-                b.addProperty("show_from", br.showFrom());
                 lock.add("brackets", b);
             }
             if (ui.lock().bar() != null) {
@@ -483,21 +477,12 @@ final class LauncherCodec {
                 LauncherSpec.DistanceText d = ui.lock().distance();
                 JsonObject o = new JsonObject();
                 o.addProperty("format", d.format());
+                o.addProperty("empty", d.emptyText());
                 o.addProperty("offset_x", d.offsetX());
                 o.addProperty("offset_y", d.offsetY());
                 o.addProperty("color", String.format("#%08X", d.color()));
+                o.addProperty("blocked_color", String.format("#%08X", d.blockedColor()));
                 lock.add("distance", o);
-            }
-            if (!ui.lock().frames().isEmpty()) {
-                JsonArray frames = new JsonArray();
-                for (LauncherSpec.Frame frame : ui.lock().frames()) {
-                    JsonObject f = new JsonObject();
-                    f.addProperty("until", frame.until());
-                    f.addProperty("texture", frame.texture().toString());
-                    f.addProperty("size", frame.size());
-                    frames.add(f);
-                }
-                lock.add("frames", frames);
             }
             obj.add("lock", lock);
         }

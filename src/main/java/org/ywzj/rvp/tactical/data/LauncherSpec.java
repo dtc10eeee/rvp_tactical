@@ -25,13 +25,23 @@ public record LauncherSpec(
         AnimationSpec animations,
         UiSpec ui) {
 
+    /** MCHR FGM-148 风格 1024 画布 + 状态图标叠加片。 */
+    public static final String LAYOUT_MCHR_CLU = "mchr_clu";
+    /** MCHR 毒刺风格整屏 2 的幂镜片。 */
+    public static final String LAYOUT_MCHR_SEEKER = "mchr_seeker";
+
     public LauncherSpec {
         fireModes = fireModes == null ? List.of() : List.copyOf(fireModes);
         zoomLevels = zoomLevels == null ? List.of(1.0D) : List.copyOf(zoomLevels);
         lockTargets = lockTargets == null ? List.of() : List.copyOf(lockTargets);
     }
 
-    public record FireMode(String id, String nameKey, ResourceLocation weapon) {}
+    public record FireMode(String id, String nameKey, ResourceLocation weapon,
+                           @Nullable String scopeIcon, double minRange) {
+        public FireMode(String id, String nameKey, ResourceLocation weapon) {
+            this(id, nameKey, weapon, null, 0.0D);
+        }
+    }
 
     public record Vec3(double x, double y, double z) {}
 
@@ -40,27 +50,21 @@ public record LauncherSpec(
     public record AnimationSpec(Map<String, String> clips, Map<String, Double> events) {
     }
 
-    public record UiSpec(ScopeUi scope, LockUi lock) {}
+    public record UiSpec(ScopeUi scope, @Nullable LockUi lock) {}
 
-    public record ScopeUi(ResourceLocation dayTexture, @Nullable ResourceLocation thermalTexture) {}
+    public record ScopeUi(String layout, ResourceLocation dayTexture, @Nullable ResourceLocation overlayTexture) {}
 
-    public record LockUi(@Nullable Brackets brackets, @Nullable Bar bar, @Nullable DistanceText distance,
-                         List<Frame> frames) {
-        public LockUi {
-            frames = frames == null ? List.of() : List.copyOf(frames);
-        }
-    }
+    public record LockUi(@Nullable Brackets brackets, @Nullable Bar bar, @Nullable DistanceText distance) {}
 
+    /** MCHR 标枪四角锁定框：目标屏幕偏移夹在 [min,max]，随锁定进度收紧到 max 半宽/半高，闪烁显示。 */
     public record Brackets(double minHalfWidth, double minHalfHeight, double maxHalfWidth, double maxHalfHeight,
                            double cornerWidth, double cornerHeight, int lineWidth,
-                           int color, int lockedColor, int blinkTicks,
-                           double crosshairFrom, double showFrom) {}
+                           int color, int blinkTicks, double crosshairFrom) {}
 
     public record Bar(int width, int height, int offsetX, int offsetY, int backgroundColor, int fillColor) {}
 
-    public record DistanceText(String format, int offsetX, int offsetY, int color) {}
-
-    public record Frame(double until, ResourceLocation texture, double size) {}
+    public record DistanceText(String format, String emptyText, int offsetX, int offsetY,
+                               int color, int blockedColor) {}
 
     public FireMode mode(String id) {
         for (FireMode mode : fireModes) {
@@ -96,5 +100,10 @@ public record LauncherSpec(
     public double eventTime(String key, double fallback) {
         Double value = animations == null ? null : animations.events().get(key);
         return value == null ? fallback : value;
+    }
+
+    /** 水平距离是否满足当前射击模式的最小射程（0 表示无限制）；MCHR FGM-148 平射模式 40 格规则。 */
+    public static boolean meetsMinRange(@Nullable FireMode mode, double horizontalDistance) {
+        return mode == null || mode.minRange() <= 0.0D || horizontalDistance >= mode.minRange();
     }
 }

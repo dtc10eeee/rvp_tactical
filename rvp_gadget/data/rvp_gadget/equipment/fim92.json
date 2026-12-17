@@ -62,6 +62,7 @@
     },
     "ui": {
       "scope": {
+        "layout": "mchr_seeker",
         "day": "rvp_gadget:textures/gui/launcher/fim92_scope.png"
       },
       "lock": {
@@ -69,15 +70,17 @@
           "width": 40,
           "height": 5,
           "offset_x": 0,
-          "offset_y": 40,
-          "bg_color": "#FF202A24",
-          "fill_color": "#FF3CFF8C"
+          "offset_y": 41,
+          "bg_color": "#FF28D448",
+          "fill_color": "#FFDF0408"
         },
         "distance": {
-          "format": "[%.1f]",
+          "format": "[%.2f]",
+          "empty": "[--.--]",
           "offset_x": 0,
-          "offset_y": 28,
-          "color": "#FF3CFF8C"
+          "offset_y": 50,
+          "color": "#FF28D448",
+          "blocked_color": "#FFDF0408"
         }
       }
     }

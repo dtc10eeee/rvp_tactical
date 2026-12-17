@@ -177,14 +177,27 @@ class ProjectContentPackTest {
         assertTrue(javelin.launcher().thermalAvailable());
         assertTrue(javelin.launcher().ui().lock().brackets() != null);
         assertTrue(fim92.launcher().ui().lock().bar() != null);
+        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_MCHR_CLU,
+                javelin.launcher().ui().scope().layout());
+        assertTrue(javelin.launcher().ui().scope().overlayTexture() != null);
+        assertEquals(org.ywzj.rvp.tactical.data.LauncherSpec.LAYOUT_MCHR_SEEKER,
+                fim92.launcher().ui().scope().layout());
+        assertEquals("top", javelin.launcher().mode("top").scopeIcon());
+        assertEquals("direct", javelin.launcher().mode("direct").scopeIcon());
+        assertEquals(40.0D, javelin.launcher().mode("direct").minRange());
         assertTrue(read("data/rvp_gadget/equipment/javelin.json").contains("\"clips\""));
         // 往返编码保持发射器配置
         var encoded = org.ywzj.rvp.tactical.data.EquipmentCodec.encode(javelin);
         var decoded = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("re-encoded", javelin.id(), encoded.toString());
         assertEquals(2, decoded.launcher().fireModes().size());
         assertEquals(javelin.launcher().reloadTicks(), decoded.launcher().reloadTicks());
-        assertEquals(javelin.launcher().ui().scope().thermalTexture(),
-                decoded.launcher().ui().scope().thermalTexture());
+        assertEquals(javelin.launcher().ui().scope().layout(), decoded.launcher().ui().scope().layout());
+        assertEquals(javelin.launcher().ui().scope().dayTexture(),
+                decoded.launcher().ui().scope().dayTexture());
+        assertEquals(javelin.launcher().ui().scope().overlayTexture(),
+                decoded.launcher().ui().scope().overlayTexture());
+        assertEquals(javelin.launcher().mode("direct").minRange(),
+                decoded.launcher().mode("direct").minRange());
         // 武器与资源引用
         assertEquals("rvp:missile", json("data/rvp_gadget/weapons/fim92_missile.json").get("type").getAsString());
         JsonObject javelinTop = json("data/rvp_gadget/weapons/javelin_top.json");
@@ -209,9 +222,8 @@ class ProjectContentPackTest {
                 "assets/rvp_gadget/textures/item/fim92_missile.png",
                 "assets/rvp_gadget/textures/item/javelin_missile.png",
                 "assets/rvp_gadget/textures/gui/launcher/fim92_scope.png",
-                "assets/rvp_gadget/textures/gui/launcher/fim92_scope_thermal.png",
                 "assets/rvp_gadget/textures/gui/launcher/javelin_scope.png",
-                "assets/rvp_gadget/textures/gui/launcher/javelin_scope_thermal.png",
+                "assets/rvp_gadget/textures/gui/launcher/javelin_scope_overlay.png",
                 "assets/rvp_gadget/models/item/ammo_fim92.json",
                 "assets/rvp_gadget/models/item/ammo_javelin.json",
                 "assets/rvp_gadget/sounds.json")) {
