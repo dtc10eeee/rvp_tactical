@@ -40,20 +40,22 @@ public final class DeployedOrientationHandler {
     /** 贴载具后判定弹体确实位于宿主 OBB 表面的最大距离，单位格。 */
     private static final double HOST_BIND_DISTANCE = 0.25D;
     private static final double HOST_BIND_DISTANCE_SQ = HOST_BIND_DISTANCE * HOST_BIND_DISTANCE;
+    /** 待发弹实际停靠点与放置期望点的最大偏差（格²）；精确贴附为 0，兜底压入最多偏移 0.8 格。 */
+    private static final double HOST_STOP_TOLERANCE_SQ = 1.0D;
     /** 姿态变化小于该值时不重复写实体朝向，避免无意义的同步包。 */
     private static final float ROTATION_EPSILON = 1.0E-3F;
 
     private static final Map<UUID, Vec3> lastFlyingPos = new HashMap<>();
     /** 主动放置到方块面时已知的朝外法线，待发首刻按它定姿态。 */
     private static final Map<UUID, Vec3> expectedSurfaceNormals = new HashMap<>();
-    /** 通过右键载具放置时登记的宿主与放置面世界法线，待发首刻校验后转为相对宿主的绑定。 */
+    /** 通过右键载具放置时登记的宿主、放置面世界法线与期望停靠点，待发首刻校验后转为相对宿主的绑定。 */
     private static final Map<UUID, PendingHost> pendingHosts = new HashMap<>();
     /** 已确认贴在载具上的道具：宿主 UUID、相对宿主坐标系的局部法线与偏航差。 */
     private static final Map<UUID, HostBinding> hostBindings = new HashMap<>();
     /** 已完成一次性静态姿态计算的弹体。 */
     private static final Set<UUID> handled = new HashSet<>();
 
-    private record PendingHost(UUID hostUuid, Vec3 worldNormal) {}
+    private record PendingHost(UUID hostUuid, Vec3 worldNormal, Vec3 surfacePoint) {}
 
     private record HostBinding(UUID hostUuid, Vec3 localNormal, float localYawOffset) {}
 
@@ -66,9 +68,9 @@ public final class DeployedOrientationHandler {
         expectedSurfaceNormals.put(entityId, outwardNormal.normalize());
     }
 
-    /** 右键载具放置时登记宿主与放置面世界法线；待发态确认贴上宿主后转成随宿主旋转的绑定。 */
-    public static void expectHostSurface(UUID entityId, UUID hostUuid, Vec3 worldNormal) {
-        pendingHosts.put(entityId, new PendingHost(hostUuid, worldNormal.normalize()));
+    /** 右键载具放置时登记宿主、放置面世界法线与期望停靠点；待发态确认落在停靠点后转成随宿主旋转的绑定。 */
+    public static void expectHostSurface(UUID entityId, UUID hostUuid, Vec3 worldNormal, Vec3 surfacePoint) {
+        pendingHosts.put(entityId, new PendingHost(hostUuid, worldNormal.normalize(), surfacePoint));
     }
 
     @SubscribeEvent
@@ -118,7 +120,7 @@ public final class DeployedOrientationHandler {
             if (pending != null) {
                 Entity hostEntity = level.getEntity(pending.hostUuid());
                 if (hostEntity instanceof AbstractVehicle host && host.isAlive() && !host.isDestroyed()
-                        && distanceSqToVehicle(host, bomb.position()) <= HOST_BIND_DISTANCE_SQ) {
+                        && bomb.position().distanceToSqr(pending.surfacePoint()) <= HOST_STOP_TOLERANCE_SQ) {
                     HostBinding binding = createBinding(host, pending.worldNormal(), bomb.getYRot());
                     hostBindings.put(id, binding);
                     applyHostOrientation(bomb, host, binding);
@@ -253,16 +255,6 @@ public final class DeployedOrientationHandler {
         }
         Vec3 incoming = incomingVelocity.lengthSqr() > 1.0E-12D ? incomingVelocity : new Vec3(0.0D, -1.0D, 0.0D);
         return new HostHit(bestVehicle, RVP_ObbHitUtil.faceNormalAtHit(bestObb, pos, incoming));
-    }
-
-    private static double distanceSqToVehicle(AbstractVehicle vehicle, Vec3 pos) {
-        double best = Double.MAX_VALUE;
-        for (OBB obb : vehicle.getOBBs()) {
-            if (obb != null) {
-                best = Math.min(best, distanceSqToObb(obb, pos));
-            }
-        }
-        return best;
     }
 
     private static double distanceSqToObb(OBB obb, Vec3 pos) {

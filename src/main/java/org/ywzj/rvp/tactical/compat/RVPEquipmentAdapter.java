@@ -5,9 +5,11 @@ import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.ywzj.rvp.entity.projectile.RVP_BaseBullet;
+import org.ywzj.rvp.entity.projectile.RVP_BombEntity;
 import org.ywzj.rvp.weapon.core.RVP_ProjectileChunkLoadingPolicy;
 import org.ywzj.rvp.weapon.core.RVP_ProjectileEntityFactory;
 import org.ywzj.rvp.weapon.core.RVP_ProjectileSpawnContext;
@@ -17,6 +19,7 @@ import org.ywzj.rvp.weapon.data.RVP_EnumWeaponKind;
 import org.ywzj.rvp.weapon.data.RVP_WeaponData;
 import org.ywzj.vehicle.api.YwzjVehicleAPI;
 import org.ywzj.vehicle.custom.weapon.VehicleWeaponIndex;
+import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 
 /**
  * 服务端 RVP 弹体交接适配层：只做“解析上游武器引用 + 提交一次生成意图”，
@@ -71,10 +74,23 @@ public final class RVPEquipmentAdapter {
         return spawn(level, owner, weapon, spawnPosition, intoSurfaceMotion, 0.0F, yRot);
     }
 
-    /** 载具贴放入口：按载具表面命中点外向偏移与压向载具的初始运动提交，首刻被 RVP 弹体贴附到宿主载具。 */
-    public static SpawnOutcome spawnOnVehicle(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
-                                              Vec3 spawnPosition, Vec3 towardVehicleMotion, float xRot, float yRot) {
-        return spawn(level, owner, weapon, spawnPosition, towardVehicleMotion, xRot, yRot);
+    /**
+     * 载具贴附入口：在给定表面点（客户端网格命中点或 OBB 命中点）生成弹体，并立即调用 RVP 公开的
+     * {@code rvp$deployOnVehicle} 进入已部署待发态，停靠点原样生效而不经 OBB 裁剪；若部署入口意外失败，
+     * 保留朝表面压入的初始运动，由 RVP 首刻 tickHit 贴附兜底。
+     */
+    public static SpawnOutcome spawnDeployedOnVehicle(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
+                                                      AbstractVehicle host, Vec3 surfacePoint, Vec3 outwardNormal) {
+        Vec3 fallbackMotion = outwardNormal.scale(-0.8D);
+        SpawnOutcome outcome = spawn(level, owner, weapon, surfacePoint, fallbackMotion, 0.0F, owner.getYRot());
+        if (!outcome.spawned() || outcome.entityId() == null) {
+            return outcome;
+        }
+        Entity entity = level.getEntity(outcome.entityId());
+        if (entity instanceof RVP_BombEntity bomb) {
+            bomb.rvp$deployOnVehicle(host, surfacePoint, outwardNormal);
+        }
+        return outcome;
     }
 
     /**

@@ -38,8 +38,6 @@ public final class EquipmentService {
     private static final double VEHICLE_PLACE_REACH = 6.0D;
     /** 放置/贴载具时弹体压向目标表面的初始速度，单位格/Tick；只用于首刻触发 RVP 吸附/贴附。 */
     private static final double PLACE_PRESS_SPEED = 0.2D;
-    /** 贴载具时沿命中面法线压入的最大距离，单位格；网格命中点在 OBB 外侧时靠这段位移进入 OBB。 */
-    private static final double VEHICLE_MESH_PRESS_DISTANCE = 0.8D;
 
     public enum Failure {
         NOT_READY,
@@ -173,9 +171,9 @@ public final class EquipmentService {
     }
 
     /**
-     * 客户端饰品同款 mesh 射线命中点入口：在客户端渲染网格命中点直接生成弹体并沿法线压入。
-     * 命中点在 OBB 内时 RVP 首刻裁剪返回起点、精确停在命中点；在 OBB 外时沿法线压入到 OBB 表面；
-     * 法线方向 0.8 格内够不到 OBB 时退回视线 OBB 采样。
+     * 客户端饰品同款 mesh 射线命中点入口：在客户端渲染网格命中点直接生成弹体并调用 RVP 的
+     * {@code rvp$deployOnVehicle} 原地贴附到宿主，停靠点不再经 OBB 裁剪；命中点明显超出载具包围盒时
+     * 退回服务端 OBB 视线采样。
      */
     public UseResult useOnVehicleAt(ServerPlayer player, ItemStack stack, AbstractVehicle vehicle,
                                     Vec3 hitPos, Vec3 normal) {
@@ -192,8 +190,7 @@ public final class EquipmentService {
             return unsupported;
         }
         Vec3 outward = normal.lengthSqr() > 1.0E-8D ? normal.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
-        if (RVP_PhysicsOnlyCollisionHelper.closestNonPhysicsOnlyHit(vehicle, hitPos,
-                hitPos.add(outward.scale(-VEHICLE_MESH_PRESS_DISTANCE))) == null) {
+        if (!vehicle.getBoundingBox().inflate(3.0D).contains(hitPos)) {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getViewVector(1.0F).normalize();
             return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look));
@@ -211,11 +208,11 @@ public final class EquipmentService {
 
     private UseResult spawnOnVehicleSurface(ServerPlayer player, ItemStack stack, Ready ready,
                                             AbstractVehicle vehicle, SurfaceHit surface) {
-        Vec3 motion = surface.outwardNormal().scale(-VEHICLE_MESH_PRESS_DISTANCE);
-        RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnOnVehicle(
-                ready.level(), player, ready.weapon(), surface.position(), motion, player.getXRot(), player.getYRot());
+        RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnDeployedOnVehicle(
+                ready.level(), player, ready.weapon(), vehicle, surface.position(), surface.outwardNormal());
         if (outcome.spawned() && outcome.entityId() != null) {
-            DeployedOrientationHandler.expectHostSurface(outcome.entityId(), vehicle.getUUID(), surface.outwardNormal());
+            DeployedOrientationHandler.expectHostSurface(outcome.entityId(), vehicle.getUUID(),
+                    surface.outwardNormal(), surface.position());
         }
         return complete(player, stack, ready, outcome);
     }
