@@ -182,9 +182,18 @@ public final class EquipmentCatalog {
                         issues.add(new ValidationIssue(origin, "", "重复的定义 ID: " + id));
                         continue;
                     }
-                    if (definition.isNative() && weaponResolver != null && !weaponResolver.exists(definition.rvpWeapon())) {
+                    if (definition.isNative() && weaponResolver != null
+                            && !weaponResolver.exists(definition.rvpWeapon())) {
                         issues.add(new ValidationIssue(origin, "/rvp_weapon",
                                 "引用的 RVP 武器不存在: " + definition.rvpWeapon()));
+                    }
+                    if (definition.launcher() != null && weaponResolver != null) {
+                        for (LauncherSpec.FireMode mode : definition.launcher().fireModes()) {
+                            if (!weaponResolver.exists(mode.weapon())) {
+                                issues.add(new ValidationIssue(origin, "/launcher/fire_modes/" + mode.id() + "/rvp_weapon",
+                                        "引用的 RVP 武器不存在: " + mode.weapon()));
+                            }
+                        }
                     }
                     checkReference(issues, origin, "/structure_model", definition.structureModel(),
                             allowedNamespaces.getOrDefault(ns, Set.of(ns, VANILLA_NAMESPACE)));

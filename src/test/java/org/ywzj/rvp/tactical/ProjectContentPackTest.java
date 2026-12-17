@@ -156,4 +156,66 @@ class ProjectContentPackTest {
         JsonObject tactical = weapon.getAsJsonObject("tactical_data");
         assertEquals(false, tactical.get("remote_detonatable").getAsBoolean(), "地雷不受遥控起爆器控制");
     }
+
+    @Test
+    void launcherContentValid() throws IOException {
+        EquipmentDefinition fim92 = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("fim92.json",
+                new ResourceLocation("rvp_gadget:fim92"), read("data/rvp_gadget/equipment/fim92.json"));
+        EquipmentDefinition javelin = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("javelin.json",
+                new ResourceLocation("rvp_gadget:javelin"), read("data/rvp_gadget/equipment/javelin.json"));
+        assertEquals(EquipmentKind.LAUNCHER, fim92.kind());
+        assertEquals(EquipmentKind.LAUNCHER, javelin.kind());
+        assertEquals("ir", fim92.launcher().defaultMode());
+        assertEquals("rvp_gadget:fim92_missile", fim92.launcher().fireModes().get(0).weapon().toString());
+        assertEquals("rvp_gadget:ammo_fim92", fim92.launcher().ammoItem().toString());
+        assertFalse(fim92.launcher().thermalAvailable());
+        assertEquals("top", javelin.launcher().defaultMode());
+        assertEquals(2, javelin.launcher().fireModes().size());
+        assertEquals("rvp_gadget:javelin_top", javelin.launcher().mode("top").weapon().toString());
+        assertEquals("rvp_gadget:javelin_direct", javelin.launcher().mode("direct").weapon().toString());
+        assertEquals("rvp_gadget:ammo_javelin", javelin.launcher().ammoItem().toString());
+        assertTrue(javelin.launcher().thermalAvailable());
+        assertTrue(javelin.launcher().ui().lock().brackets() != null);
+        assertTrue(fim92.launcher().ui().lock().bar() != null);
+        assertTrue(read("data/rvp_gadget/equipment/javelin.json").contains("\"clips\""));
+        // 往返编码保持发射器配置
+        var encoded = org.ywzj.rvp.tactical.data.EquipmentCodec.encode(javelin);
+        var decoded = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("re-encoded", javelin.id(), encoded.toString());
+        assertEquals(2, decoded.launcher().fireModes().size());
+        assertEquals(javelin.launcher().reloadTicks(), decoded.launcher().reloadTicks());
+        assertEquals(javelin.launcher().ui().scope().thermalTexture(),
+                decoded.launcher().ui().scope().thermalTexture());
+        // 武器与资源引用
+        assertEquals("rvp:missile", json("data/rvp_gadget/weapons/fim92_missile.json").get("type").getAsString());
+        JsonObject javelinTop = json("data/rvp_gadget/weapons/javelin_top.json");
+        JsonObject javelinDirect = json("data/rvp_gadget/weapons/javelin_direct.json");
+        assertTrue(javelinTop.getAsJsonObject("guidance_data").has("loft_height_above_target"));
+        assertFalse(javelinDirect.getAsJsonObject("guidance_data").has("loft_height_above_target"));
+        assertEquals("rvp_gadget:javelin_warhead",
+                javelinTop.getAsJsonObject("submunition_data").getAsJsonArray("releases").get(0)
+                        .getAsJsonObject().getAsJsonArray("payloads").get(0).getAsJsonObject()
+                        .get("weapon_id").getAsString());
+        for (String asset : List.of(
+                "assets/rvp_gadget/models/bedrock/launcher/fim92.json",
+                "assets/rvp_gadget/models/bedrock/launcher/javelin.json",
+                "assets/rvp_gadget/models/bedrock/missile/fim92_missile.json",
+                "assets/rvp_gadget/models/bedrock/missile/javelin_missile.json",
+                "assets/rvp_gadget/animations/bedrock/launcher/fim92.json",
+                "assets/rvp_gadget/animations/bedrock/launcher/javelin.json",
+                "assets/rvp_gadget/textures/equipment/fim92.png",
+                "assets/rvp_gadget/textures/equipment/javelin.png",
+                "assets/rvp_gadget/textures/item/fim92.png",
+                "assets/rvp_gadget/textures/item/javelin.png",
+                "assets/rvp_gadget/textures/item/fim92_missile.png",
+                "assets/rvp_gadget/textures/item/javelin_missile.png",
+                "assets/rvp_gadget/textures/gui/launcher/fim92_scope.png",
+                "assets/rvp_gadget/textures/gui/launcher/fim92_scope_thermal.png",
+                "assets/rvp_gadget/textures/gui/launcher/javelin_scope.png",
+                "assets/rvp_gadget/textures/gui/launcher/javelin_scope_thermal.png",
+                "assets/rvp_gadget/models/item/ammo_fim92.json",
+                "assets/rvp_gadget/models/item/ammo_javelin.json",
+                "assets/rvp_gadget/sounds.json")) {
+            assertTrue(Files.isRegularFile(PACK.resolve(asset)), "缺少资源文件 " + asset);
+        }
+    }
 }

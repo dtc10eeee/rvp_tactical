@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "kind": "launcher",
+  "cooldown_ticks": 5,
+  "rvp_weapon": "rvp_gadget:fim92_missile",
+  "launcher": {
+    "fire_modes": [
+      {
+        "id": "ir",
+        "name_key": "equipment.rvp_gadget.fim92.mode.ir",
+        "rvp_weapon": "rvp_gadget:fim92_missile"
+      }
+    ],
+    "default_mode": "ir",
+    "magazine_size": 1,
+    "reload_ticks": 62,
+    "fire_interval_ticks": 10,
+    "prepare_ticks": 4,
+    "ammo_item": "rvp_gadget:ammo_fim92",
+    "zoom_levels": [
+      1.0,
+      2.0
+    ],
+    "default_zoom_index": 0,
+    "thermal": {
+      "available": false,
+      "default_on": false
+    },
+    "lock": {
+      "required": true,
+      "targets": [
+        "air_vehicle"
+      ]
+    },
+    "muzzle_offset": [
+      0.22,
+      -0.12,
+      0.45
+    ],
+    "backblast": {
+      "enabled": true,
+      "length": 3.0,
+      "damage": 0.0,
+      "particle_count": 24
+    },
+    "animations": {
+      "clips": {
+        "idle": "animation.fim92.idle",
+        "equip": "animation.fim92.equip",
+        "aim_in": "animation.fim92.aim_in",
+        "aim_out": "animation.fim92.aim_out",
+        "fire": "animation.fim92.fire",
+        "reload": "animation.fim92.reload",
+        "holster": "animation.fim92.holster"
+      },
+      "events": {
+        "scope_ready": 0.3528,
+        "launch": 0.05,
+        "reload_insert": 1.5092,
+        "reload_complete": 3.08
+      }
+    },
+    "ui": {
+      "scope": {
+        "day": "rvp_gadget:textures/gui/launcher/fim92_scope.png"
+      },
+      "lock": {
+        "bar": {
+          "width": 40,
+          "height": 5,
+          "offset_x": 0,
+          "offset_y": 40,
+          "bg_color": "#FF202A24",
+          "fill_color": "#FF3CFF8C"
+        },
+        "distance": {
+          "format": "[%.1f]",
+          "offset_x": 0,
+          "offset_y": 28,
+          "color": "#FF3CFF8C"
+        }
+      }
+    }
+  }
+}

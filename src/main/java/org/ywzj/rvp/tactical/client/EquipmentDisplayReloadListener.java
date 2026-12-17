@@ -1,5 +1,8 @@
 package org.ywzj.rvp.tactical.client;
 
+import com.github.mcmodderanchor.simplebedrockmodel.v1.common.BoneIndexProvider;
+import com.github.mcmodderanchor.simplebedrockmodel.v1.common.animation.BedrockAnimation;
+import com.github.mcmodderanchor.simplebedrockmodel.v1.common.resource.pojo.BedrockAnimationFile;
 import com.github.mcmodderanchor.simplebedrockmodel.v1.common.resource.pojo.BedrockModelPOJO;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,6 +42,7 @@ public final class EquipmentDisplayReloadListener
 
     public record Prepared(Map<ResourceLocation, EquipmentDisplay> displays,
                            Map<ResourceLocation, BedrockModelPOJO> models,
+                           Map<ResourceLocation, BedrockAnimationFile> animationFiles,
                            boolean failed) {
     }
 
@@ -108,7 +112,40 @@ public final class EquipmentDisplayReloadListener
                 LOGGER.error("[rvp_gadget] 道具模型解析失败 {}: {}", resourceId, e.getMessage());
             }
         }
-        return new Prepared(result, models, failed);
+        Map<ResourceLocation, BedrockAnimationFile> animationFiles = new LinkedHashMap<>();
+        Set<ResourceLocation> animationIds = new LinkedHashSet<>();
+        for (EquipmentDisplay display : result.values()) {
+            if (display.animations() != null) {
+                animationIds.add(display.animations());
+            }
+        }
+        for (ResourceLocation animationId : animationIds) {
+            ResourceLocation resourceId = new ResourceLocation(animationId.getNamespace(),
+                    "animations/bedrock/" + animationId.getPath() + ".json");
+            Resource resource = manager.getResource(resourceId).orElse(null);
+            if (resource == null) {
+                // 模型/动画可后补；缺失时按静态模型渲染，不影响本轮显示定义发布
+                LOGGER.warn("[rvp_gadget] 找不到道具动画文件: {}", resourceId);
+                continue;
+            }
+            try (InputStream in = resource.open()) {
+                byte[] bytes = in.readNBytes(MAX_FILE_BYTES + 1);
+                if (bytes.length > MAX_FILE_BYTES) {
+                    LOGGER.error("[rvp_gadget] 动画文件超过大小上限 {} 字节: {}", MAX_FILE_BYTES, resourceId);
+                    continue;
+                }
+                BedrockAnimationFile pojo = GsonUtil.GSON.fromJson(
+                        new String(bytes, StandardCharsets.UTF_8), BedrockAnimationFile.class);
+                if (pojo == null || pojo.getAnimations() == null) {
+                    LOGGER.error("[rvp_gadget] 道具动画解析为空: {}", resourceId);
+                    continue;
+                }
+                animationFiles.put(animationId, pojo);
+            } catch (IOException | RuntimeException e) {
+                LOGGER.error("[rvp_gadget] 道具动画解析失败 {}: {}", resourceId, e.getMessage());
+            }
+        }
+        return new Prepared(result, models, animationFiles, failed);
     }
 
     @Override
@@ -126,8 +163,29 @@ public final class EquipmentDisplayReloadListener
                 LOGGER.error("[rvp_gadget] 道具模型烘焙失败 {}: {}", entry.getKey(), e.toString());
             }
         }
-        EquipmentClientDisplays.publish(prepared.displays(), baked);
-        LOGGER.info("[rvp_gadget] 客户端显示定义已加载：{} 条，3D 模型 {} 个",
-                prepared.displays().size(), baked.size());
+        Map<ResourceLocation, Map<String, BedrockAnimation>> animationsByDefinition = new LinkedHashMap<>();
+        for (Map.Entry<ResourceLocation, EquipmentDisplay> entry : prepared.displays().entrySet()) {
+            EquipmentDisplay display = entry.getValue();
+            VehicleBedrockModel model = baked.get(display.model());
+            BedrockAnimationFile file = display.animations() == null ? null : prepared.animationFiles().get(display.animations());
+            if (model == null || file == null) {
+                continue;
+            }
+            BoneIndexProvider provider = model.getBakedModel() != null ? model.getBakedModel() : model;
+            Map<String, BedrockAnimation> animations = new LinkedHashMap<>();
+            for (Map.Entry<String, com.github.mcmodderanchor.simplebedrockmodel.v1.common.resource.pojo.BedrockAnimationPOJO> anim
+                    : file.getAnimations().entrySet()) {
+                try {
+                    animations.put(anim.getKey(),
+                            BedrockAnimation.createAnimation(anim.getKey(), anim.getValue(), provider));
+                } catch (RuntimeException e) {
+                    LOGGER.error("[rvp_gadget] 道具动画绑定失败 {}/{}: {}", entry.getKey(), anim.getKey(), e.toString());
+                }
+            }
+            animationsByDefinition.put(entry.getKey(), animations);
+        }
+        EquipmentClientDisplays.publish(prepared.displays(), baked, animationsByDefinition);
+        LOGGER.info("[rvp_gadget] 客户端显示定义已加载：{} 条，3D 模型 {} 个，动画 {} 条",
+                prepared.displays().size(), baked.size(), animationsByDefinition.values().stream().mapToInt(Map::size).sum());
     }
 }

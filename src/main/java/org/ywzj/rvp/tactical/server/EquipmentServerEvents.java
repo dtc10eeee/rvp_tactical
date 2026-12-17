@@ -8,6 +8,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -20,6 +21,7 @@ import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
 import org.ywzj.rvp.tactical.data.EquipmentDefinition;
 import org.ywzj.rvp.tactical.network.S2CEquipmentObbMap;
+import org.ywzj.rvp.tactical.network.S2CLauncherCatalog;
 import org.ywzj.rvp.tactical.network.TacticalNetwork;
 
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
@@ -55,18 +57,24 @@ public final class EquipmentServerEvents {
             return;
         }
         S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping, placeables, definitionsByWeapon);
+        S2CLauncherCatalog launcherCatalog = S2CLauncherCatalog.fromSpecs(
+                org.ywzj.rvp.tactical.data.LauncherSpecs.all());
         if (event.getPlayer() != null) {
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), message);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), launcherCatalog);
         } else {
             TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), message);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), launcherCatalog);
         }
     }
 
-    /** 玩家登录/重生时补发当前所有贴附挂点，保证后进玩家也能看到贴在载具骨骼上的道具模型。 */
+    /** 玩家登录/重生时补发当前所有贴附挂点与发射器配置。 */
     @SubscribeEvent
     public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             EquipmentAttachments.syncAllTo(player);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                    S2CLauncherCatalog.fromSpecs(org.ywzj.rvp.tactical.data.LauncherSpecs.all()));
         }
     }
 
@@ -74,6 +82,15 @@ public final class EquipmentServerEvents {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             EquipmentAttachments.syncAllTo(player);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                    S2CLauncherCatalog.fromSpecs(org.ywzj.rvp.tactical.data.LauncherSpecs.all()));
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(TickEvent.ServerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            LauncherService.INSTANCE.tick(event.getServer());
         }
     }
 
@@ -84,6 +101,17 @@ public final class EquipmentServerEvents {
         for (EquipmentDefinition definition : catalog.definitions().values()) {
             if (!definition.isNative()) {
                 continue;
+            }
+            if (definition.launcher() != null) {
+                for (org.ywzj.rvp.tactical.data.LauncherSpec.FireMode mode : definition.launcher().fireModes()) {
+                    if (RVPEquipmentAdapter.resolveWeapon(mode.weapon()).isEmpty()) {
+                        LOGGER.warn("[rvp_gadget] 发射器 {} 模式 {} 引用的 RVP 武器不可用: {}",
+                                definition.id(), mode.id(), mode.weapon());
+                    } else {
+                        LOGGER.info("[rvp_gadget] 发射器 {} 模式 {} 已解析 RVP 武器: {}",
+                                definition.id(), mode.id(), mode.weapon());
+                    }
+                }
             }
             if (RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).isEmpty()) {
                 LOGGER.warn("[rvp_gadget] 原生道具 {} 引用的 RVP 武器不可用: {}",

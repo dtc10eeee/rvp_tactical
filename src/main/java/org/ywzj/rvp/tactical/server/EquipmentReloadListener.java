@@ -23,6 +23,8 @@ import org.ywzj.rvp.tactical.data.EquipmentValidationException;
 import org.ywzj.rvp.tactical.data.StrictJson;
 import org.ywzj.rvp.tactical.data.ValidationIssue;
 import org.ywzj.rvp.tactical.data.WeaponTraits;
+import org.ywzj.rvp.tactical.data.EquipmentDefinition;
+import java.util.Map;
 
 /**
  * 服务端道具数据重载监听：从资源管理器读取 {@code data/<ns>/tactical/manifest.json}、
@@ -71,6 +73,13 @@ public final class EquipmentReloadListener
             }
             ServerEquipmentCatalog.publish(catalog);
             ServerWeaponTraits.publish(prepared.weaponTraits());
+            Map<ResourceLocation, org.ywzj.rvp.tactical.data.LauncherSpec> launcherSpecs = new LinkedHashMap<>();
+            for (EquipmentDefinition definition : catalog.definitions().values()) {
+                if (definition.launcher() != null) {
+                    launcherSpecs.put(definition.id(), definition.launcher());
+                }
+            }
+            org.ywzj.rvp.tactical.data.LauncherSpecs.publish(launcherSpecs);
             LOGGER.info("[rvp_gadget] 道具目录第 {} 代发布：定义 {} 份，包清单 {} 个，武器属性 {} 条",
                     catalog.generation(), catalog.definitions().size(), catalog.manifests().size(),
                     prepared.weaponTraits().size());

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -134,11 +135,15 @@ public final class DeployedOrientationHandler {
                 Vec3 incoming = bomb.position().subtract(previous);
                 HostHit hostHit = findHostHit(level, bomb.position(), incoming);
                 if (hostHit != null) {
-                    HostBinding binding = createBinding(hostHit.vehicle(), hostHit.worldNormal(), bomb.getYRot());
-                    hostBindings.put(id, binding);
-                    applyHostOrientation(bomb, hostHit.vehicle(), binding);
-                    EquipmentAttachments.attachRoot(bomb, hostHit.vehicle(), link.definitionId(),
-                            bomb.position(), hostHit.worldNormal());
+                    bindThrownHost(id, bomb, link.definitionId(), hostHit, incoming);
+                    continue;
+                }
+            } else if (expected == null && pending == null) {
+                // 贴脸投掷可能首刻即 OBB 命中部署，没有上一刻位置：按当前瞄准朝向推来向再尝试绑定。
+                Vec3 aim = Vec3.directionFromRotation(bomb.getXRot(), bomb.getYRot());
+                HostHit hostHit = findHostHit(level, bomb.position(), aim);
+                if (hostHit != null) {
+                    bindThrownHost(id, bomb, link.definitionId(), hostHit, aim);
                     continue;
                 }
             }
@@ -166,6 +171,19 @@ public final class DeployedOrientationHandler {
             hostBindings.keySet().retainAll(aliveLinks);
         }
         EquipmentAttachments.retain(aliveBombs);
+    }
+
+    /** 飞行弹体经 OBB 命中贴到宿主：建立随宿主旋转的姿态绑定，并广播表面吸附提示给客户端做渲染侧吸附。 */
+    private static void bindThrownHost(UUID id, RVP_BombEntity bomb, ResourceLocation definitionId,
+                                       HostHit hostHit, Vec3 incoming) {
+        HostBinding binding = createBinding(hostHit.vehicle(), hostHit.worldNormal(), bomb.getYRot());
+        hostBindings.put(id, binding);
+        applyHostOrientation(bomb, hostHit.vehicle(), binding);
+        Vec3 approach = incoming.lengthSqr() > 1.0E-12D
+                ? incoming.normalize()
+                : hostHit.worldNormal().scale(-1.0D);
+        EquipmentAttachments.attachPendingSnap(bomb, hostHit.vehicle(), definitionId,
+                bomb.position(), hostHit.worldNormal(), approach);
     }
 
     /** 已绑定宿主的弹体每刻按宿主当前旋转更新朝向；宿主暂时未加载时保持原姿态。 */

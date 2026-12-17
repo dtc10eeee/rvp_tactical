@@ -72,7 +72,7 @@ public final class EquipmentEntityRenderer {
             }
             ResourceLocation texture = entry.display().texture();
             ClientEquipmentAttachments.ClientAttachment attachment = ClientEquipmentAttachments.get(bomb.getId());
-            if (attachment != null && renderAttached(level, attachment, entry.model(), instance, texture,
+            if (attachment != null && renderAttached(level, bomb.getId(), attachment, entry.model(), instance, texture,
                     poseStack, bufferSource, partialTick, cameraPos)) {
                 drew = true;
                 continue;
@@ -98,7 +98,8 @@ public final class EquipmentEntityRenderer {
     }
 
     /** 饰品 DecorationUnit 同款姿态：宿主位置/姿态 → 骨骼全局变换 → 骨局部偏移/缩放/旋转 → 道具模型。 */
-    private static boolean renderAttached(ClientLevel level, ClientEquipmentAttachments.ClientAttachment attachment,
+    private static boolean renderAttached(ClientLevel level, int bombEntityId,
+                                          ClientEquipmentAttachments.ClientAttachment attachment,
                                           VehicleBedrockModel model, BakedModelInstance instance,
                                           ResourceLocation texture, PoseStack poseStack,
                                           MultiBufferSource.BufferSource bufferSource, float partialTick,
@@ -107,6 +108,7 @@ public final class EquipmentEntityRenderer {
         if (!(hostEntity instanceof AbstractVehicle host) || !host.isAlive()) {
             return false;
         }
+        attachment = ClientEquipmentAttachments.resolveSnap(bombEntityId, host, attachment);
         Vec3 hostPos = host.getPosition(partialTick);
         Quaternionf hostRotation = host.rotYXZ(partialTick);
         Vec3 root = host.centerOffset;
@@ -124,7 +126,7 @@ public final class EquipmentEntityRenderer {
             }
             boneIndex = index;
         }
-        int light = LevelRenderer.getLightColor(level, BlockPos.containing(hostPos));
+        int light = Minecraft.getInstance().getEntityRenderDispatcher().getPackedLightCoords(host, partialTick);
         poseStack.pushPose();
         try {
             poseStack.translate(hostPos.x - cameraPos.x, hostPos.y - cameraPos.y, hostPos.z - cameraPos.z);
@@ -150,7 +152,7 @@ public final class EquipmentEntityRenderer {
         Vec3 pos = bomb.getPosition(partialTick);
         float yaw = Mth.rotLerp(partialTick, bomb.yRotO, bomb.getYRot());
         float pitch = Mth.rotLerp(partialTick, bomb.xRotO, bomb.getXRot());
-        int light = LevelRenderer.getLightColor(level, BlockPos.containing(pos));
+        int light = LevelRenderer.getLightColor(level, BlockPos.containing(bomb.getLightProbePosition(partialTick)));
         poseStack.pushPose();
         try {
             poseStack.translate(pos.x - cameraPos.x, pos.y - cameraPos.y, pos.z - cameraPos.z);

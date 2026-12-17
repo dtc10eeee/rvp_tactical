@@ -39,5 +39,20 @@ public final class TacticalNetwork {
                 .decoder(S2CEquipmentAttachment::decode)
                 .consumerMainThread(S2CEquipmentAttachment::handle)
                 .add();
+        CHANNEL.messageBuilder(C2SLauncherAction.class, 3, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(C2SLauncherAction::encode)
+                .decoder(C2SLauncherAction::decode)
+                .consumerMainThread(C2SLauncherAction::handle)
+                .add();
+        CHANNEL.messageBuilder(S2CLauncherState.class, 4, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CLauncherState::encode)
+                .decoder(S2CLauncherState::decode)
+                .consumerMainThread(S2CLauncherState::handle)
+                .add();
+        CHANNEL.messageBuilder(S2CLauncherCatalog.class, 5, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CLauncherCatalog::encode)
+                .decoder(S2CLauncherCatalog::decode)
+                .consumerMainThread(S2CLauncherCatalog::handle)
+                .add();
     }
 }

@@ -1,0 +1,392 @@
+package org.ywzj.rvp.tactical.server;
+
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.ChatFormatting;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.network.PacketDistributor;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.jetbrains.annotations.Nullable;
+import org.ywzj.rvp.tactical.compat.LauncherSeeker;
+import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
+import org.ywzj.rvp.tactical.data.EquipmentDefinition;
+import org.ywzj.rvp.tactical.data.EquipmentKind;
+import org.ywzj.rvp.tactical.data.LauncherSpec;
+import org.ywzj.rvp.tactical.data.LauncherSpecs;
+import org.ywzj.rvp.tactical.item.EquipmentItem;
+import org.ywzj.rvp.tactical.item.EquipmentStackData;
+import org.ywzj.rvp.tactical.item.LauncherStackData;
+import org.ywzj.rvp.tactical.network.C2SLauncherAction;
+import org.ywzj.rvp.tactical.network.S2CLauncherState;
+import org.ywzj.rvp.tactical.network.TacticalNetwork;
+
+/** 单兵发射器服务端逻辑：瞄准/装填/发射/即时模式切换/锁定追踪，导弹实体交回 RVP 运行时。 */
+public final class LauncherService {
+
+    public static final LauncherService INSTANCE = new LauncherService();
+    private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
+
+    private record ReloadState(InteractionHand hand, ResourceLocation definitionId, long completeTick, int totalTicks) {}
+
+    private record HeldLauncher(InteractionHand hand, ItemStack stack, EquipmentDefinition definition, LauncherSpec spec) {}
+
+    private final Map<UUID, ReloadState> reloads = new HashMap<>();
+    private final Map<UUID, LauncherSeeker.LockState> lockStates = new HashMap<>();
+
+    private LauncherService() {}
+
+    public void handleAction(ServerPlayer player, C2SLauncherAction.Action action) {
+        if (player == null || action == null || !(player.level() instanceof ServerLevel)) {
+            return;
+        }
+        switch (action) {
+            case FIRE -> handleFire(player);
+            case RELOAD -> handleReload(player);
+            case SWITCH_MODE -> handleSwitchMode(player);
+        }
+    }
+
+    @Nullable
+    public LauncherSeeker.LockState lockState(UUID playerId) {
+        return lockStates.get(playerId);
+    }
+
+    private void handleFire(ServerPlayer player) {
+        if (!player.isUsingItem()) {
+            return;
+        }
+        InteractionHand hand = player.getUsedItemHand();
+        ItemStack stack = player.getItemInHand(hand);
+        HeldLauncher held = resolveHeld(player, hand, stack);
+        if (held == null) {
+            return;
+        }
+        LauncherSpec spec = held.spec();
+        long gameTime = player.serverLevel().getGameTime();
+        if (reloads.containsKey(player.getUUID())) {
+            message(player, "message.rvp_gadget.launcher_reloading");
+            return;
+        }
+        if (!LauncherStackData.isLoaded(stack)) {
+            message(player, "message.rvp_gadget.launcher_not_loaded");
+            return;
+        }
+        if (player.getTicksUsingItem() < spec.prepareTicks()) {
+            return;
+        }
+        if (!EquipmentService.INSTANCE.cooldowns().ready(player.getUUID(), held.definition().id(), gameTime)) {
+            return;
+        }
+        LauncherSpec.FireMode mode = spec.mode(LauncherStackData.getMode(stack, spec));
+        if (mode == null) {
+            mode = spec.defaultFireMode();
+        }
+        if (mode == null) {
+            return;
+        }
+        RVPEquipmentAdapter.ResolvedWeapon weapon = RVPEquipmentAdapter.resolveWeapon(mode.weapon()).orElse(null);
+        if (weapon == null) {
+            message(player, "message.rvp_gadget.unsupported_weapon");
+            return;
+        }
+        Entity lockTarget = null;
+        if (spec.lockRequired()) {
+            LauncherSeeker.LockState lock = lockStates.get(player.getUUID());
+            if (lock == null || !lock.locked()) {
+                message(player, "message.rvp_gadget.launcher_no_lock");
+                return;
+            }
+            Entity candidate = player.serverLevel().getEntity(lock.targetId());
+            if (candidate == null || !candidate.isAlive() || !LauncherSeeker.isValidCategory(spec, candidate)) {
+                message(player, "message.rvp_gadget.launcher_no_lock");
+                return;
+            }
+            lockTarget = candidate;
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getViewVector(1.0F).normalize();
+        Vec3 spawnPos = eye.add(localOffset(player, look, spec.muzzleOffset()));
+        RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnMissile(
+                player.serverLevel(), player, weapon, spawnPos, look, player.getXRot(), player.getYRot(), lockTarget);
+        if (!outcome.spawned()) {
+            LOGGER.warn("[rvp_gadget] 发射器投放失败：玩家={} 定义={} 状态={}",
+                    player.getUUID(), held.definition().id(), outcome.status());
+            message(player, "message.rvp_gadget.spawn_failed");
+            return;
+        }
+        LauncherStackData.setLoaded(stack, false);
+        int cooldown = Math.max(1, spec.fireIntervalTicks());
+        EquipmentService.INSTANCE.cooldowns().mark(player.getUUID(), held.definition().id(), gameTime, cooldown);
+        lockStates.remove(player.getUUID());
+        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.FIRE, player.getId(),
+                held.definition().id(), false, mode.id(), 0));
+        String kind = soundKind(held.definition().id());
+        ServerLevel level = player.serverLevel();
+        playSound(player, kind, "fire_1p", 1.0F, 1.0F);
+        level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                soundEvent(kind, "fire_far"), SoundSource.PLAYERS, 1.0F, 1.0F);
+        spawnBackblast(level, player, eye, look, spec.backblast());
+    }
+
+    private void handleReload(ServerPlayer player) {
+        if (reloads.containsKey(player.getUUID())) {
+            message(player, "message.rvp_gadget.launcher_reloading");
+            return;
+        }
+        HeldLauncher held = findHeldLauncher(player);
+        if (held == null) {
+            return;
+        }
+        LauncherSpec spec = held.spec();
+        if (LauncherStackData.isLoaded(held.stack())) {
+            return;
+        }
+        Item ammo = ForgeRegistries.ITEMS.getValue(spec.ammoItem());
+        if (ammo == null || !consumeAmmo(player, ammo)) {
+            message(player, "message.rvp_gadget.no_ammo");
+            return;
+        }
+        long now = player.serverLevel().getGameTime();
+        int ticks = Math.max(1, spec.reloadTicks());
+        reloads.put(player.getUUID(), new ReloadState(held.hand(), held.definition().id(), now + ticks, ticks));
+        lockStates.remove(player.getUUID());
+        if (player.isUsingItem() && player.getUsedItemHand() == held.hand()) {
+            player.stopUsingItem();
+        }
+        String mode = LauncherStackData.getMode(held.stack(), spec);
+        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_START, player.getId(),
+                held.definition().id(), false, mode, ticks));
+        playSound(player, soundKind(held.definition().id()), "reload", 1.0F, 1.0F);
+    }
+
+    private void handleSwitchMode(ServerPlayer player) {
+        HeldLauncher held = findHeldLauncher(player);
+        if (held == null || held.spec().fireModes().size() <= 1) {
+            return;
+        }
+        LauncherSpec spec = held.spec();
+        String current = LauncherStackData.getMode(held.stack(), spec);
+        LauncherSpec.FireMode next = spec.nextFireMode(current);
+        if (next == null) {
+            return;
+        }
+        LauncherStackData.setMode(held.stack(), next.id());
+        lockStates.remove(player.getUUID());
+        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.MODE_CHANGED, player.getId(),
+                held.definition().id(), LauncherStackData.isLoaded(held.stack()), next.id(), 0));
+        player.displayClientMessage(Component.translatable("message.rvp_gadget.launcher_mode_switched",
+                Component.translatable(next.nameKey()).withStyle(ChatFormatting.GREEN)), true);
+    }
+
+    /** 服务器每刻：完成装填、更新服务端锁定状态。 */
+    public void tick(MinecraftServer server) {
+        tickReloads(server);
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            tickLock(player);
+        }
+        if (reloads.isEmpty()) {
+            lockStates.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
+        }
+    }
+
+    private void tickReloads(MinecraftServer server) {
+        long now = server.overworld().getGameTime();
+        Iterator<Map.Entry<UUID, ReloadState>> iterator = reloads.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, ReloadState> entry = iterator.next();
+            ReloadState reload = entry.getValue();
+            if (now < reload.completeTick()) {
+                continue;
+            }
+            iterator.remove();
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player == null) {
+                continue;
+            }
+            ItemStack stack = player.getItemInHand(reload.hand());
+            EquipmentStackData data = EquipmentStackData.read(stack).orElse(null);
+            LauncherSpec spec = LauncherSpecs.get(reload.definitionId()).orElse(null);
+            if (spec == null || data == null || !reload.definitionId().equals(data.definition())
+                    || !(stack.getItem() instanceof EquipmentItem)) {
+                refundAmmo(player, spec);
+                continue;
+            }
+            LauncherStackData.setLoaded(stack, true);
+            broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_DONE, player.getId(),
+                    reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0));
+            message(player, "message.rvp_gadget.launcher_reloaded");
+        }
+    }
+
+    private void tickLock(ServerPlayer player) {
+        if (reloads.containsKey(player.getUUID())) {
+            lockStates.remove(player.getUUID());
+            return;
+        }
+        if (!player.isUsingItem()) {
+            lockStates.remove(player.getUUID());
+            return;
+        }
+        ItemStack stack = player.getItemInHand(player.getUsedItemHand());
+        HeldLauncher held = resolveHeld(player, player.getUsedItemHand(), stack);
+        if (held == null || !held.spec().lockRequired() || !LauncherStackData.isLoaded(stack)) {
+            lockStates.remove(player.getUUID());
+            return;
+        }
+        LauncherSpec.FireMode mode = held.spec().mode(LauncherStackData.getMode(stack, held.spec()));
+        if (mode == null) {
+            mode = held.spec().defaultFireMode();
+        }
+        RVPEquipmentAdapter.ResolvedWeapon weapon = mode == null ? null
+                : RVPEquipmentAdapter.resolveWeapon(mode.weapon()).orElse(null);
+        if (weapon == null) {
+            lockStates.remove(player.getUUID());
+            return;
+        }
+        LauncherSeeker.Result result = LauncherSeeker.update(player.level(), player, held.spec(),
+                weapon.data(), lockStates.get(player.getUUID()));
+        if (result.state() != null) {
+            lockStates.put(player.getUUID(), result.state());
+        } else {
+            lockStates.remove(player.getUUID());
+        }
+    }
+
+    @Nullable
+    private static HeldLauncher resolveHeld(ServerPlayer player, InteractionHand hand, ItemStack stack) {
+        if (stack.isEmpty() || !(stack.getItem() instanceof EquipmentItem)) {
+            return null;
+        }
+        EquipmentStackData data = EquipmentStackData.read(stack).orElse(null);
+        if (data == null) {
+            return null;
+        }
+        LauncherSpec spec = LauncherSpecs.get(data.definition()).orElse(null);
+        if (spec == null) {
+            return null;
+        }
+        EquipmentDefinition definition = ServerEquipmentCatalog.current().definition(data.definition()).orElse(null);
+        if (definition == null || definition.kind() != EquipmentKind.LAUNCHER) {
+            return null;
+        }
+        return new HeldLauncher(hand, stack, definition, spec);
+    }
+
+    @Nullable
+    private static HeldLauncher findHeldLauncher(ServerPlayer player) {
+        if (player.isUsingItem()) {
+            InteractionHand used = player.getUsedItemHand();
+            HeldLauncher active = resolveHeld(player, used, player.getItemInHand(used));
+            if (active != null) {
+                return active;
+            }
+        }
+        HeldLauncher main = resolveHeld(player, InteractionHand.MAIN_HAND, player.getMainHandItem());
+        if (main != null) {
+            return main;
+        }
+        return resolveHeld(player, InteractionHand.OFF_HAND, player.getOffhandItem());
+    }
+
+    private static Vec3 localOffset(ServerPlayer player, Vec3 look, LauncherSpec.Vec3 offset) {
+        Vec3 right = new Vec3(-look.z, 0.0D, look.x);
+        if (right.lengthSqr() < 1.0E-6D) {
+            right = new Vec3(1.0D, 0.0D, 0.0D);
+        } else {
+            right = right.normalize();
+        }
+        Vec3 up = right.cross(look);
+        if (up.lengthSqr() < 1.0E-6D) {
+            up = new Vec3(0.0D, 1.0D, 0.0D);
+        } else {
+            up = up.normalize();
+        }
+        return right.scale(offset.x()).add(up.scale(offset.y())).add(look.scale(offset.z()));
+    }
+
+    private static boolean consumeAmmo(ServerPlayer player, Item ammo) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (!stack.isEmpty() && stack.is(ammo)) {
+                stack.shrink(1);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void refundAmmo(ServerPlayer player, @Nullable LauncherSpec spec) {
+        if (spec == null) {
+            return;
+        }
+        Item ammo = ForgeRegistries.ITEMS.getValue(spec.ammoItem());
+        if (ammo != null) {
+            ItemStack refund = new ItemStack(ammo);
+            if (!player.getInventory().add(refund)) {
+                player.drop(refund, false);
+            }
+        }
+    }
+
+    private static void spawnBackblast(ServerLevel level, ServerPlayer player, Vec3 eye, Vec3 look,
+                                       LauncherSpec.Backblast backblast) {
+        if (!backblast.enabled()) {
+            return;
+        }
+        Vec3 back = eye.add(look.scale(-Math.max(0.4D, backblast.length() * 0.5D)));
+        if (backblast.particleCount() > 0) {
+            level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, back.x, back.y, back.z,
+                    backblast.particleCount(), 0.35D, 0.35D, 0.35D, 0.06D);
+        }
+        if (backblast.damage() > 0.0D) {
+            double radius = Math.max(0.5D, backblast.length() * 0.5D);
+            AABB area = new AABB(back, back).inflate(radius);
+            for (LivingEntity living : level.getEntitiesOfClass(LivingEntity.class, area)) {
+                if (living == player || !living.isAlive()) {
+                    continue;
+                }
+                living.hurt(player.damageSources().generic(), (float) backblast.damage());
+            }
+        }
+    }
+
+    private static String soundKind(ResourceLocation definitionId) {
+        String path = definitionId.getPath();
+        return path.contains("javelin") ? "javelin" : "fim92";
+    }
+
+    private static SoundEvent soundEvent(String kind, String suffix) {
+        return SoundEvent.createVariableRangeEvent(
+                new ResourceLocation("rvp_gadget", "launcher_" + kind + "_" + suffix));
+    }
+
+    private static void playSound(ServerPlayer player, String kind, String suffix, float volume, float pitch) {
+        player.playNotifySound(soundEvent(kind, suffix), SoundSource.PLAYERS, volume, pitch);
+    }
+
+    private static void broadcastState(ServerPlayer player, S2CLauncherState state) {
+        TacticalNetwork.CHANNEL.send(PacketDistributor.TRACKING_ENTITY_AND_SELF.with(() -> player), state);
+    }
+
+    private static void message(ServerPlayer player, String key) {
+        player.displayClientMessage(Component.translatable(key), true);
+    }
+}

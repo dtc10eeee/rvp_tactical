@@ -93,6 +93,23 @@ public final class RVPEquipmentAdapter {
         return outcome;
     }
 
+    /** 单兵发射器入口：按玩家视线与初始动量生成 RVP 原生导弹，并带上锁定目标（可为空）。 */
+    public static SpawnOutcome spawnMissile(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
+                                            Vec3 spawnPosition, Vec3 look, float xRot, float yRot,
+                                            @Nullable Entity lockTarget) {
+        float speed = Math.max(0.05F, weapon.data().getProjectileVelocity());
+        RVP_ProjectileSpawnContext context = new RVP_ProjectileSpawnContext(
+                level, weapon.data(), weapon.kind(),
+                null, null, null, null,
+                owner, spawnPosition,
+                new RVP_BaseBullet.AimRot(xRot, yRot), look.scale(speed),
+                lockTarget, null, false, false, null,
+                RVP_ProjectileChunkLoadingPolicy.DEFAULT);
+        RVP_ProjectileSpawnResult result = RVP_ProjectileSpawner.spawn(context);
+        UUID entityId = result.spawned() && result.projectile() != null ? result.projectile().getUUID() : null;
+        return new SpawnOutcome(result.status(), entityId);
+    }
+
     /**
      * 外部遥控起爆当前世界中指定 UUID 的 RVP 炸弹（飞行态与已部署态均可）；
      * 委托 RVP 的公开入口，实体不存在、类型不符或已死亡返回 false。

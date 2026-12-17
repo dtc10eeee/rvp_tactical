@@ -1,0 +1,23 @@
+{
+  "idle": {},
+  "equip": {
+    "equip_end": 0.44
+  },
+  "aim_in": {
+    "scope_ready": 0.3864
+  },
+  "aim_out": {},
+  "fire": {
+    "launch": 0.05
+  },
+  "reload": {
+    "open": 0.9968,
+    "insert": 1.7444,
+    "seated": 2.3496,
+    "close": 2.8836,
+    "complete": 3.56
+  },
+  "holster": {
+    "holster_end": 0.37
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "base": "D:/MCHR/MCH-Reforged/src/main/resources/mcheli/assets/mcheli",
+  "sha256": {
+    "models/lweapons/fgm148.mqo": "cbe0a6dd51eea4aecc9aab34e0e59125b90f2a314f6663ca52738fc971ddbe76",
+    "textures/lweapons/fgm148.png": "bb945a686eeb59ab7dcb0dc587cc281704a3e30d6d586b2264ed2ab6dca4f9a7",
+    "models/bullets/fgm148.mqo": "baf22346edcc1769d1fe66b779f2e94b3dc1677d707a7608ed57812a99774b7c",
+    "textures/bullets/fgm148.png": "4f5877c41f7fc249fe8c93a3bec4d2d2f041302f63e53a5aac6acd040d67f66e"
+  }
+}

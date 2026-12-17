@@ -72,7 +72,7 @@ public final class ClientVehiclePlacement {
                     hasBoneAttachment = true;
                     baseBoneName = hitBone.boneName() == null ? "" : hitBone.boneName();
                     offsetFromBone = hitBone.offset();
-                    Quaternionf localRotation = new Quaternionf(hitBone.rotation()).mul(Y_UP_TO_Z_FORWARD);
+                    Quaternionf localRotation = localAttachmentRotation(hitBone.rotation());
                     Vector3f euler = new Vector3f();
                     localRotation.getEulerAnglesYXZ(euler);
                     selfXRot = (float) Math.toDegrees(euler.x);
@@ -85,6 +85,11 @@ public final class ClientVehiclePlacement {
         TacticalNetwork.CHANNEL.sendToServer(new C2SPlaceOnVehicle(vehicle.getId(), hasSurface,
                 hasSurface ? hitPos : Vec3.ZERO, hasSurface ? normal : Vec3.ZERO, hand,
                 hasBoneAttachment, baseBoneName, offsetFromBone, selfXRot, selfYRot, selfZRot, scale));
+    }
+
+    /** 饰品挂点局部旋转（+Z 对齐命中面法线）叠加本模组 +Y 贴面预转，放置式与渲染侧吸附共用同一口径。 */
+    static Quaternionf localAttachmentRotation(Quaternionf hitRotation) {
+        return new Quaternionf(hitRotation).mul(Y_UP_TO_Z_FORWARD);
     }
 
     /** 把 HitBone 的骨局部法线经骨骼全局旋转与载具姿态换算到世界系，并保证朝向相机一侧。 */

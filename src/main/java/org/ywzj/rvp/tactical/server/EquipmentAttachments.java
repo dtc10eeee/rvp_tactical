@@ -9,6 +9,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.ywzj.rvp.entity.projectile.RVP_BombEntity;
@@ -19,13 +20,19 @@ import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 /**
  * 贴附道具的服务端挂点登记：记录每枚已贴到载具上的道具相对宿主的饰品同款挂点
  * （骨名 + 骨局部偏移 + 局部旋转/缩放），并广播给客户端做无网络延迟的宿主骨骼跟随渲染。
- * 客户端渲染不再依赖 RVP 弹体位置同步；服务端弹体仍负责触发/爆炸/殉爆等玩法。
+ * 服务端只有 OBB 命中信息时（飞行弹体贴载具/放置兜底）登记宿主局部空间的表面吸附提示，
+ * 由客户端在宿主渲染网格上就地解析骨挂点（渲染侧吸附）；客户端渲染不再依赖 RVP 弹体位置同步，
+ * 服务端弹体仍负责触发/爆炸/殉爆等玩法。
  */
 public final class EquipmentAttachments {
 
+    /** 宿主局部模型空间的表面吸附提示：命中位置、朝外法线、飞行来向。 */
+    public record SnapHint(Vec3 localPos, Vec3 localNormal, Vec3 localApproach) {}
+
     public record Attachment(UUID bombUuid, int bombEntityId, UUID hostUuid, int hostEntityId,
                              ResourceLocation definitionId, String baseBoneName, Vec3 offsetFromBone,
-                             float selfXRot, float selfYRot, float selfZRot, float scale) {
+                             float selfXRot, float selfYRot, float selfZRot, float scale,
+                             @Nullable SnapHint snapHint) {
     }
 
     private static final Map<UUID, Attachment> ATTACHMENTS = new HashMap<>();
@@ -39,49 +46,49 @@ public final class EquipmentAttachments {
         Attachment attachment = new Attachment(bomb.getUUID(), bomb.getId(), host.getUUID(), host.getId(),
                 definitionId, baseBoneName == null ? "" : baseBoneName,
                 offsetFromBone == null ? Vec3.ZERO : offsetFromBone,
-                selfXRot, selfYRot, selfZRot, scale);
-        ATTACHMENTS.put(attachment.bombUuid(), attachment);
-        TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), S2CEquipmentAttachment.set(
-                attachment.bombEntityId(), attachment.hostEntityId(), attachment.definitionId(),
-                attachment.baseBoneName(), attachment.offsetFromBone(),
-                attachment.selfXRot(), attachment.selfYRot(), attachment.selfZRot(), attachment.scale()));
+                selfXRot, selfYRot, selfZRot, scale, null);
+        registerAndBroadcast(attachment);
     }
 
     /**
-     * 没有客户端 HitBone 信息时（服务端 OBB 兜底放置或飞行弹体贴到载具），按停靠点相对载具模型空间
-     * 生成根挂点（baseBoneName 为空）：模型 +Y 对齐表面法线，和载具渲染姿态同步，无网络延迟。
+     * 没有客户端 HitBone 信息时（飞行弹体贴到载具或服务端 OBB 兜底放置）：登记宿主局部模型空间的
+     * 表面吸附提示（OBB 命中点、朝外法线、飞行来向），由客户端渲染侧在宿主网格上按来向/最近开阔面
+     * 解析成饰品同款骨挂点；客户端拿不到网格时按提示回退根挂点绘制。
      */
-    public static void attachRoot(RVP_BombEntity bomb, AbstractVehicle host, ResourceLocation definitionId,
-                                  Vec3 worldPos, Vec3 worldNormal) {
-        Quaternionf hostRotation = host.rotYXZ();
+    public static void attachPendingSnap(RVP_BombEntity bomb, AbstractVehicle host, ResourceLocation definitionId,
+                                         Vec3 worldPos, Vec3 worldNormal, Vec3 worldApproach) {
+        Quaternionf inverse = new Quaternionf(host.rotYXZ()).invert();
         Vector3f root = host.centerOffset.toVector3f();
         Vec3 hostPos = host.position();
-        Vector3f localOffset = new Vector3f(
+        // 与客户端网格射线同口径：模型点 = rot⁻¹·(世界点 - 宿主位置 - 根偏移) + 根偏移。
+        Vector3f localPos = new Vector3f(
                 (float) (worldPos.x - hostPos.x),
                 (float) (worldPos.y - hostPos.y),
                 (float) (worldPos.z - hostPos.z));
-        localOffset.sub(root);
-        new Quaternionf(hostRotation).invert().transform(localOffset);
-        localOffset.add(root);
-
+        localPos.sub(root);
+        inverse.transform(localPos);
+        localPos.add(root);
         Vector3f localNormal = new Vector3f((float) worldNormal.x, (float) worldNormal.y, (float) worldNormal.z);
-        new Quaternionf(hostRotation).invert().transform(localNormal);
+        inverse.transform(localNormal);
         if (localNormal.lengthSquared() > 1.0E-10F) {
             localNormal.normalize();
         } else {
             localNormal.set(0.0F, 1.0F, 0.0F);
         }
-        // 饰品挂点约定：局部旋转把模型 +Z 转到法线；本模组模型 +Y 为贴面方向，先绕 X 预转 +90° 把 +Y 转到 +Z。
-        Quaternionf localRotation = new Quaternionf()
-                .rotationTo(new Vector3f(0.0F, 0.0F, 1.0F), localNormal)
-                .mul(new Quaternionf().rotationX((float) (Math.PI / 2.0D)));
-        Vector3f euler = new Vector3f();
-        localRotation.getEulerAnglesYXZ(euler);
-        float selfXRot = (float) Math.toDegrees(euler.x);
-        float selfYRot = (float) Math.toDegrees(-euler.y);
-        float selfZRot = (float) Math.toDegrees(euler.z);
-        attach(bomb, host, definitionId, "", new Vec3(localOffset.x, localOffset.y, localOffset.z),
-                selfXRot, selfYRot, selfZRot, 1.0F);
+        Vector3f localApproach = new Vector3f((float) worldApproach.x, (float) worldApproach.y,
+                (float) worldApproach.z);
+        inverse.transform(localApproach);
+        if (localApproach.lengthSquared() > 1.0E-10F) {
+            localApproach.normalize();
+        } else {
+            localApproach.set(localNormal).negate();
+        }
+        SnapHint hint = new SnapHint(
+                new Vec3(localPos.x, localPos.y, localPos.z),
+                new Vec3(localNormal.x, localNormal.y, localNormal.z),
+                new Vec3(localApproach.x, localApproach.y, localApproach.z));
+        registerAndBroadcast(new Attachment(bomb.getUUID(), bomb.getId(), host.getUUID(), host.getId(),
+                definitionId, "", Vec3.ZERO, 0.0F, 0.0F, 0.0F, 1.0F, hint));
     }
 
     /** 仅保留仍存活的弹体挂点，其余广播移除（弹体被引爆/移除/消失时调用）。 */
@@ -103,10 +110,23 @@ public final class EquipmentAttachments {
 
     public static void syncAllTo(ServerPlayer player) {
         for (Attachment attachment : ATTACHMENTS.values()) {
-            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                    S2CEquipmentAttachment.set(attachment.bombEntityId(), attachment.hostEntityId(),
-                            attachment.definitionId(), attachment.baseBoneName(), attachment.offsetFromBone(),
-                            attachment.selfXRot(), attachment.selfYRot(), attachment.selfZRot(), attachment.scale()));
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packetOf(attachment));
         }
+    }
+
+    private static void registerAndBroadcast(Attachment attachment) {
+        ATTACHMENTS.put(attachment.bombUuid(), attachment);
+        TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), packetOf(attachment));
+    }
+
+    private static S2CEquipmentAttachment packetOf(Attachment attachment) {
+        SnapHint hint = attachment.snapHint();
+        if (hint != null) {
+            return S2CEquipmentAttachment.setPendingSnap(attachment.bombEntityId(), attachment.hostEntityId(),
+                    attachment.definitionId(), hint.localPos(), hint.localNormal(), hint.localApproach());
+        }
+        return S2CEquipmentAttachment.set(attachment.bombEntityId(), attachment.hostEntityId(),
+                attachment.definitionId(), attachment.baseBoneName(), attachment.offsetFromBone(),
+                attachment.selfXRot(), attachment.selfYRot(), attachment.selfZRot(), attachment.scale());
     }
 }

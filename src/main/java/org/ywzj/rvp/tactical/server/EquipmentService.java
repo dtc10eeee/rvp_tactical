@@ -225,8 +225,12 @@ public final class EquipmentService {
                             attachment.baseBoneName(), attachment.offsetFromBone(),
                             attachment.selfXRot(), attachment.selfYRot(), attachment.selfZRot(), attachment.scale());
                 } else {
-                    EquipmentAttachments.attachRoot(bomb, vehicle, ready.definition().id(),
-                            surface.position(), surface.outwardNormal());
+                    Vec3 approach = surface.position().subtract(player.getEyePosition());
+                    approach = approach.lengthSqr() > 1.0E-8D
+                            ? approach.normalize()
+                            : surface.outwardNormal().scale(-1.0D);
+                    EquipmentAttachments.attachPendingSnap(bomb, vehicle, ready.definition().id(),
+                            surface.position(), surface.outwardNormal(), approach);
                 }
             }
         }

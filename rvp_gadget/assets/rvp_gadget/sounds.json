@@ -1,0 +1,74 @@
+{
+  "launcher_fim92_fire_1p": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_fire_1p",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_1p"
+    ]
+  },
+  "launcher_fim92_fire_3p": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_fire_3p",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_3p"
+    ]
+  },
+  "launcher_fim92_fire_far": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_fire_far",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_fire_far"
+    ]
+  },
+  "launcher_fim92_reload": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_reload",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_reload"
+    ]
+  },
+  "launcher_fim92_locking": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_locking",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_locking"
+    ]
+  },
+  "launcher_fim92_locked": {
+    "subtitle": "subtitles.rvp_gadget.launcher_fim92_locked",
+    "sounds": [
+      "rvp_gadget:launcher/fim92_locked"
+    ]
+  },
+  "launcher_javelin_fire_1p": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_fire_1p",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_1p"
+    ]
+  },
+  "launcher_javelin_fire_3p": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_fire_3p",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_3p"
+    ]
+  },
+  "launcher_javelin_fire_far": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_fire_far",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_far"
+    ]
+  },
+  "launcher_javelin_reload": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_reload",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_reload"
+    ]
+  },
+  "launcher_javelin_locking": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_locking",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_locking"
+    ]
+  },
+  "launcher_javelin_locked": {
+    "subtitle": "subtitles.rvp_gadget.launcher_javelin_locked",
+    "sounds": [
+      "rvp_gadget:launcher/javelin_locked"
+    ]
+  }
+}

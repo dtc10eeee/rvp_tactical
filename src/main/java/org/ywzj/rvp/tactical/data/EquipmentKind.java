@@ -3,7 +3,8 @@ package org.ywzj.rvp.tactical.data;
 /** 道具交互入口类型。 */
 public enum EquipmentKind {
     THROWABLE("throwable"),
-    PLACEABLE("placeable");
+    PLACEABLE("placeable"),
+    LAUNCHER("launcher");
 
     private final String jsonName;
 

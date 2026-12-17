@@ -33,6 +33,12 @@ public final class EquipmentRegistries {
     public static final RegistryObject<Item> C4_REMOTE = ITEMS.register("c4_remote",
             () -> new RemoteDetonatorItem(new Item.Properties().stacksTo(1)));
 
+    /** 发射器弹药（背包消耗品）：装填时按发射器配置的 ammo_item 扣除。 */
+    public static final RegistryObject<Item> AMMO_FIM92 = ITEMS.register("ammo_fim92",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+    public static final RegistryObject<Item> AMMO_JAVELIN = ITEMS.register("ammo_javelin",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+
     /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
     public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
             () -> CreativeModeTab.builder()
@@ -47,6 +53,8 @@ public final class EquipmentRegistries {
                                     EquipmentStackData.write(stack, EquipmentStackData.preview(id));
                                     output.accept(stack);
                                 });
+                        output.accept(AMMO_FIM92.get());
+                        output.accept(AMMO_JAVELIN.get());
                     })
                     .build());
 

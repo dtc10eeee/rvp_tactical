@@ -18,7 +18,7 @@ import net.minecraft.resources.ResourceLocation;
 public final class EquipmentCodec {
 
     private static final Set<String> NATIVE_KEYS =
-            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon", "structure_model");
+            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon", "structure_model", "launcher");
     private static final Set<String> MANAGED_KEYS =
             Set.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components", "throw", "structure_model");
     private static final Set<String> THROW_KEYS = Set.of("speed_blocks_per_tick", "inherit_motion");
@@ -61,7 +61,23 @@ public final class EquipmentCodec {
         ResourceLocation structureModel = obj.has("structure_model")
                 ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
                 : null;
-        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of(), structureModel);
+        LauncherSpec launcher = null;
+        if (obj.has("launcher")) {
+            launcher = LauncherCodec.decode(origin, JsonAccess.child(basePath, "launcher"), obj.get("launcher"));
+        }
+        if (kind == EquipmentKind.LAUNCHER) {
+            if (launcher == null) {
+                JsonAccess.fail(origin, JsonAccess.child(basePath, "launcher"), "发射器必须提供 launcher");
+            }
+            LauncherSpec.FireMode defaultMode = launcher.mode(launcher.defaultMode());
+            if (defaultMode != null && !defaultMode.weapon().equals(weapon)) {
+                JsonAccess.fail(origin, JsonAccess.child(basePath, "rvp_weapon"),
+                        "rvp_weapon 必须等于默认模式武器 " + defaultMode.weapon());
+            }
+        } else if (launcher != null) {
+            JsonAccess.fail(origin, JsonAccess.child(basePath, "launcher"), "非发射器禁止携带 launcher");
+        }
+        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of(), structureModel, launcher);
     }
 
     private static EquipmentDefinition decodeManaged(String origin, ResourceLocation id, String basePath, JsonObject obj) {
@@ -114,7 +130,7 @@ public final class EquipmentCodec {
         String raw = JsonAccess.requireString(origin, basePath, obj, "kind");
         EquipmentKind kind = EquipmentKind.fromJson(raw);
         if (kind == null) {
-            JsonAccess.fail(origin, JsonAccess.child(basePath, "kind"), "kind 必须是 throwable 或 placeable: " + raw);
+            JsonAccess.fail(origin, JsonAccess.child(basePath, "kind"), "kind 必须是 throwable、placeable 或 launcher: " + raw);
         }
         return kind;
     }
@@ -124,8 +140,8 @@ public final class EquipmentCodec {
         if (kind == EquipmentKind.THROWABLE && throwSpec == null) {
             JsonAccess.fail(origin, throwPath, "投掷式必须提供 throw");
         }
-        if (kind == EquipmentKind.PLACEABLE && throwSpec != null) {
-            JsonAccess.fail(origin, throwPath, "放置式禁止 throw");
+        if (kind != EquipmentKind.THROWABLE && throwSpec != null) {
+            JsonAccess.fail(origin, throwPath, "该入口类型禁止 throw");
         }
     }
 
@@ -201,6 +217,9 @@ public final class EquipmentCodec {
             if (definition.structureModel() != null) {
                 obj.addProperty("structure_model", definition.structureModel().toString());
             }
+            if (definition.launcher() != null) {
+                obj.add("launcher", LauncherCodec.encode(definition.launcher()));
+            }
             obj.addProperty("rvp_weapon", definition.rvpWeapon().toString());
         } else {
             obj.addProperty("lifetime_ticks", definition.lifetimeTicks());
@@ -214,6 +233,15 @@ public final class EquipmentCodec {
             }
         }
         return obj;
+    }
+
+    /** 发射器配置块双向编解码（供客户端同步网络包复用）。 */
+    public static LauncherSpec decodeLauncher(String origin, String launcherJson) {
+        return LauncherCodec.decode(origin, "/launcher", StrictJson.parse(origin, launcherJson));
+    }
+
+    public static String encodeLauncher(LauncherSpec spec) {
+        return LauncherCodec.encode(spec).toString();
     }
 
     private static JsonObject encodeThrow(ThrowSpec spec) {
