@@ -83,10 +83,13 @@ class ProjectContentPackTest {
         assertEquals(new ResourceLocation("rvp_gadget:textures/equipment/at_mine.png"), mine.texture());
         assertEquals(new ResourceLocation("rvp_gadget:textures/item/at_mine.png"), mine.icon());
 
-        assertEquals("rvp_gadget:equipment/c4",
+        // 弹体自身 RVP 渲染用空模型，模型由本模组客户端实体渲染器按挂点/实体绘制
+        assertEquals("rvp_gadget:equipment/blank_weapon",
                 json("assets/rvp_gadget/display/weapon/c4.json").get("model").getAsString());
-        assertEquals("rvp_gadget:equipment/at_mine",
+        assertEquals("rvp_gadget:equipment/blank_weapon",
                 json("assets/rvp_gadget/display/weapon/at_mine.json").get("model").getAsString());
+        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/blank_weapon.json")));
+        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/textures/equipment/blank.png")));
 
         for (String asset : List.of(
                 "assets/rvp_gadget/models/bedrock/equipment/c4.json",

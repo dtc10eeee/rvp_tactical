@@ -34,5 +34,10 @@ public final class TacticalNetwork {
                 .decoder(C2SPlaceOnVehicle::decode)
                 .consumerMainThread(C2SPlaceOnVehicle::handle)
                 .add();
+        CHANNEL.messageBuilder(S2CEquipmentAttachment.class, 2, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CEquipmentAttachment::encode)
+                .decoder(S2CEquipmentAttachment::decode)
+                .consumerMainThread(S2CEquipmentAttachment::handle)
+                .add();
     }
 }

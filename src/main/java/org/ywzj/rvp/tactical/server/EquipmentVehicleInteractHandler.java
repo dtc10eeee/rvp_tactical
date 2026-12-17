@@ -11,7 +11,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.entity.PartEntity;
 import net.minecraftforge.event.TickEvent;
@@ -29,7 +28,7 @@ import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 
 /**
  * 手持战术道具右键载具时的交互拦截：不判定上车/不打开载具交互，统一转为道具动作——
- * 投掷式（C4）直接投出；放置式（地雷）由客户端用饰品同款 mesh 射线算出渲染网格命中点与法线
+ * 投掷式（C4）直接投出；放置式（地雷）由客户端用饰品同款射线算出渲染网格命中点、法线与 HitBone 骨挂点
  * （{@link ClientVehiclePlacement}）发给服务端，服务端按该点生成并贴附到该载具（见 EquipmentService#useOnVehicleAt）；
  * 未收到有效命中点时退回服务端 OBB 采样。
  */
@@ -42,8 +41,7 @@ public final class EquipmentVehicleInteractHandler {
     private static final double MAX_SURFACE_DISTANCE = 10.0D;
     private static final double MAX_SURFACE_DISTANCE_SQ = MAX_SURFACE_DISTANCE * MAX_SURFACE_DISTANCE;
 
-    private record SurfaceHint(int vehicleId, boolean hasSurface, Vec3 hitPos, Vec3 normal,
-                               InteractionHand hand, long gameTime) {}
+    private record SurfaceHint(C2SPlaceOnVehicle message, long gameTime) {}
 
     private record PendingInteraction(InteractionHand hand, int vehicleId, long gameTime) {}
 
@@ -78,16 +76,17 @@ public final class EquipmentVehicleInteractHandler {
         }
         long gameTime = player.serverLevel().getGameTime();
         SurfaceHint hint = surfaceHints.remove(player.getUUID());
-        if (hint != null && hint.vehicleId() == vehicle.getId() && hint.hand() == event.getHand()
+        if (hint != null && hint.message().vehicleId() == vehicle.getId()
+                && hint.message().hand() == event.getHand()
                 && gameTime - hint.gameTime() <= SURFACE_HINT_TTL_TICKS) {
-            applySurface(player, vehicle, hint.hand(), hint.hasSurface(), hint.hitPos(), hint.normal());
+            applySurface(player, vehicle, hint.message());
             return;
         }
         pendingInteractions.put(player.getUUID(),
                 new PendingInteraction(event.getHand(), vehicle.getId(), gameTime));
     }
 
-    /** 客户端 mesh 射线命中包（由 {@link ClientVehiclePlacement} 发出）。 */
+    /** 客户端饰品同款射线命中包（由 {@link ClientVehiclePlacement} 发出）。 */
     public static void handleClientSurface(ServerPlayer player, C2SPlaceOnVehicle message) {
         if (!(player.level() instanceof ServerLevel level)) {
             return;
@@ -103,11 +102,10 @@ public final class EquipmentVehicleInteractHandler {
             if (vehicle == null) {
                 return;
             }
-            applySurface(player, vehicle, pending.hand(), message.hasSurface(), message.hitPos(), message.normal());
+            applySurface(player, vehicle, message);
             return;
         }
-        surfaceHints.put(player.getUUID(), new SurfaceHint(message.vehicleId(), message.hasSurface(),
-                message.hitPos(), message.normal(), message.hand(), gameTime));
+        surfaceHints.put(player.getUUID(), new SurfaceHint(message, gameTime));
     }
 
     /** 没有等来客户端命中包（或客户端射线未命中网格）时，超时退回服务端 OBB 采样。 */
@@ -148,15 +146,20 @@ public final class EquipmentVehicleInteractHandler {
         }
     }
 
-    private static void applySurface(ServerPlayer player, AbstractVehicle vehicle, InteractionHand hand,
-                                     boolean hasSurface, Vec3 hitPos, Vec3 normal) {
-        ItemStack stack = player.getItemInHand(hand);
+    private static void applySurface(ServerPlayer player, AbstractVehicle vehicle, C2SPlaceOnVehicle message) {
+        ItemStack stack = player.getItemInHand(message.hand());
         if (!(stack.getItem() instanceof EquipmentItem)) {
             return;
         }
-        if (hasSurface && hitPos != null && normal != null
-                && player.getEyePosition().distanceToSqr(hitPos) <= MAX_SURFACE_DISTANCE_SQ) {
-            EquipmentService.INSTANCE.useOnVehicleAt(player, stack, vehicle, hitPos, normal);
+        boolean hasSurface = message.hasSurface() && message.hitPos() != null && message.normal() != null
+                && player.getEyePosition().distanceToSqr(message.hitPos()) <= MAX_SURFACE_DISTANCE_SQ;
+        if (hasSurface) {
+            EquipmentService.SurfaceAttachment attachment = message.hasBoneAttachment()
+                    ? new EquipmentService.SurfaceAttachment(message.baseBoneName(), message.offsetFromBone(),
+                    message.selfXRot(), message.selfYRot(), message.selfZRot(), message.scale())
+                    : null;
+            EquipmentService.INSTANCE.useOnVehicleAt(player, stack, vehicle, message.hitPos(), message.normal(),
+                    attachment);
             return;
         }
         EquipmentService.INSTANCE.useOnVehicle(player, stack, vehicle);

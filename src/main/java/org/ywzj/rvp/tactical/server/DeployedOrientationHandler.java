@@ -88,10 +88,12 @@ public final class DeployedOrientationHandler {
                 pendingHosts.clear();
                 hostBindings.clear();
             }
+            EquipmentAttachments.retain(Set.of());
             return;
         }
         MinecraftServer server = event.getServer();
         Set<UUID> aliveLinks = new HashSet<>();
+        Set<UUID> aliveBombs = new HashSet<>();
         for (DeliveryLedger.DeliveryLink link : links) {
             ServerLevel level = levelOf(server, link);
             if (level == null) {
@@ -103,6 +105,7 @@ public final class DeployedOrientationHandler {
             }
             UUID id = link.entityId();
             aliveLinks.add(id);
+            aliveBombs.add(id);
             if (!bomb.rvp$isDeployed()) {
                 handled.remove(id);
                 lastFlyingPos.put(id, bomb.position());
@@ -134,6 +137,8 @@ public final class DeployedOrientationHandler {
                     HostBinding binding = createBinding(hostHit.vehicle(), hostHit.worldNormal(), bomb.getYRot());
                     hostBindings.put(id, binding);
                     applyHostOrientation(bomb, hostHit.vehicle(), binding);
+                    EquipmentAttachments.attachRoot(bomb, hostHit.vehicle(), link.definitionId(),
+                            bomb.position(), hostHit.worldNormal());
                     continue;
                 }
             }
@@ -160,6 +165,7 @@ public final class DeployedOrientationHandler {
         if (hostBindings.size() > aliveLinks.size()) {
             hostBindings.keySet().retainAll(aliveLinks);
         }
+        EquipmentAttachments.retain(aliveBombs);
     }
 
     /** 已绑定宿主的弹体每刻按宿主当前旋转更新朝向；宿主暂时未加载时保持原姿态。 */

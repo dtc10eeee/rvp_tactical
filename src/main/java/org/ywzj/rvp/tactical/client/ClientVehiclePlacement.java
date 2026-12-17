@@ -16,9 +16,10 @@ import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 import org.ywzj.vehicle.util.VectorUtil;
 
 /**
- * 客户端饰品同款表面取点：按相机射线先调用本体 {@link VectorUtil#hitBone}（方块/混合模型），
- * 未命中时再调用 RVP 的 {@link RVP_DecorationMeshRaycast} 对烘焙 poly_mesh 三角形求交，
- * 得到与饰品放置完全一致的渲染网格命中点与朝外法线，随 {@link C2SPlaceOnVehicle} 发给服务端。
+ * 客户端饰品同款表面取点与挂点提取：按相机射线先调用本体 {@link VectorUtil#hitBone}（方块/混合模型），
+ * 未命中时再调用 RVP 的 {@link RVP_DecorationMeshRaycast} 对烘焙 poly_mesh 三角形求交；除世界命中点与
+ * 朝外法线外，还把饰品放置同款的骨名/骨局部偏移/局部欧拉旋转（按本模组 +Y 贴面约定绕 X 预转 90°）
+ * 随 {@link C2SPlaceOnVehicle} 发给服务端，供客户端零延迟骨骼跟随渲染。
  */
 public final class ClientVehiclePlacement {
 
@@ -26,6 +27,8 @@ public final class ClientVehiclePlacement {
     private static final double RAY_DISTANCE = 8.0D;
     /** 与饰品放置同前向，用于从 HitBone.rotation() 还原局部法线（该四元数把 +Z 转到命中面法线）。 */
     private static final Vec3 DECORATION_FORWARD = new Vec3(0.0D, 0.0D, 1.0D);
+    /** 本模组模型以 +Y 为贴面法线，饰品挂点以 +Z 为法线，需绕 X 预转 +90° 使 +Y→+Z。 */
+    private static final Quaternionf Y_UP_TO_Z_FORWARD = new Quaternionf().rotationX((float) (Math.PI / 2.0D));
 
     private ClientVehiclePlacement() {}
 
@@ -41,6 +44,13 @@ public final class ClientVehiclePlacement {
         }
         Vec3 hitPos = null;
         Vec3 normal = null;
+        boolean hasBoneAttachment = false;
+        String baseBoneName = "";
+        Vec3 offsetFromBone = Vec3.ZERO;
+        float selfXRot = 0.0F;
+        float selfYRot = 0.0F;
+        float selfZRot = 0.0F;
+        float scale = 1.0F;
         BakedModelInstance modelInstance = vehicle.getVehicleModelInstance();
         if (modelInstance != null) {
             Vec3 start = mc.gameRenderer.getMainCamera().getPosition();
@@ -58,11 +68,23 @@ public final class ClientVehiclePlacement {
             if (hitBone != null) {
                 hitPos = hitBone.position();
                 normal = worldNormal(vehicle, modelInstance, hitBone, start, hitPos);
+                if (normal != null) {
+                    hasBoneAttachment = true;
+                    baseBoneName = hitBone.boneName() == null ? "" : hitBone.boneName();
+                    offsetFromBone = hitBone.offset();
+                    Quaternionf localRotation = new Quaternionf(hitBone.rotation()).mul(Y_UP_TO_Z_FORWARD);
+                    Vector3f euler = new Vector3f();
+                    localRotation.getEulerAnglesYXZ(euler);
+                    selfXRot = (float) Math.toDegrees(euler.x);
+                    selfYRot = (float) Math.toDegrees(-euler.y);
+                    selfZRot = (float) Math.toDegrees(euler.z);
+                }
             }
         }
         boolean hasSurface = hitPos != null && normal != null;
         TacticalNetwork.CHANNEL.sendToServer(new C2SPlaceOnVehicle(vehicle.getId(), hasSurface,
-                hasSurface ? hitPos : Vec3.ZERO, hasSurface ? normal : Vec3.ZERO, hand));
+                hasSurface ? hitPos : Vec3.ZERO, hasSurface ? normal : Vec3.ZERO, hand,
+                hasBoneAttachment, baseBoneName, offsetFromBone, selfXRot, selfYRot, selfZRot, scale));
     }
 
     /** 把 HitBone 的骨局部法线经骨骼全局旋转与载具姿态换算到世界系，并保证朝向相机一侧。 */

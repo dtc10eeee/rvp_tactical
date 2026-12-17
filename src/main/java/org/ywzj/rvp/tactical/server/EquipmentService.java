@@ -13,6 +13,7 @@ import net.minecraft.world.phys.Vec3;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jetbrains.annotations.Nullable;
+import org.ywzj.rvp.entity.projectile.RVP_BombEntity;
 import org.ywzj.rvp.physics.RVP_PhysicsOnlyCollisionHelper;
 import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
@@ -71,6 +72,10 @@ public final class EquipmentService {
 
     /** 载具表面命中点与朝外法线（由载具真实 OBB 射线裁剪得到）。 */
     private record SurfaceHit(Vec3 position, Vec3 outwardNormal) {}
+
+    /** 客户端饰品射线 HitBone 挂点信息（骨名/骨局部偏移/局部欧拉/缩放），原样同步给客户端做骨架跟随渲染。 */
+    public record SurfaceAttachment(String baseBoneName, Vec3 offsetFromBone,
+                                    float selfXRot, float selfYRot, float selfZRot, float scale) {}
 
     private record Preparation(@Nullable Ready ready, @Nullable UseResult failure) {
         static Preparation ok(Ready ready) {
@@ -167,16 +172,16 @@ public final class EquipmentService {
         }
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F).normalize();
-        return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look));
+        return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look), null);
     }
 
     /**
      * 客户端饰品同款 mesh 射线命中点入口：在客户端渲染网格命中点直接生成弹体并调用 RVP 的
      * {@code rvp$deployOnVehicle} 原地贴附到宿主，停靠点不再经 OBB 裁剪；命中点明显超出载具包围盒时
-     * 退回服务端 OBB 视线采样。
+     * 退回服务端 OBB 视线采样。命中包携带的 HitBone 挂点同步给客户端做零延迟骨骼跟随渲染。
      */
     public UseResult useOnVehicleAt(ServerPlayer player, ItemStack stack, AbstractVehicle vehicle,
-                                    Vec3 hitPos, Vec3 normal) {
+                                    Vec3 hitPos, Vec3 normal, @Nullable SurfaceAttachment attachment) {
         Preparation preparation = prepare(player, stack);
         if (preparation.failure() != null) {
             return preparation.failure();
@@ -193,9 +198,9 @@ public final class EquipmentService {
         if (!vehicle.getBoundingBox().inflate(3.0D).contains(hitPos)) {
             Vec3 eye = player.getEyePosition();
             Vec3 look = player.getViewVector(1.0F).normalize();
-            return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look));
+            return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look), null);
         }
-        return spawnOnVehicleSurface(player, stack, ready, vehicle, new SurfaceHit(hitPos, outward));
+        return spawnOnVehicleSurface(player, stack, ready, vehicle, new SurfaceHit(hitPos, outward), attachment);
     }
 
     private UseResult checkVehicleStickable(ServerPlayer player, Ready ready) {
@@ -207,12 +212,23 @@ public final class EquipmentService {
     }
 
     private UseResult spawnOnVehicleSurface(ServerPlayer player, ItemStack stack, Ready ready,
-                                            AbstractVehicle vehicle, SurfaceHit surface) {
+                                            AbstractVehicle vehicle, SurfaceHit surface,
+                                            @Nullable SurfaceAttachment attachment) {
         RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnDeployedOnVehicle(
                 ready.level(), player, ready.weapon(), vehicle, surface.position(), surface.outwardNormal());
         if (outcome.spawned() && outcome.entityId() != null) {
             DeployedOrientationHandler.expectHostSurface(outcome.entityId(), vehicle.getUUID(),
                     surface.outwardNormal(), surface.position());
+            if (ready.level().getEntity(outcome.entityId()) instanceof RVP_BombEntity bomb) {
+                if (attachment != null) {
+                    EquipmentAttachments.attach(bomb, vehicle, ready.definition().id(),
+                            attachment.baseBoneName(), attachment.offsetFromBone(),
+                            attachment.selfXRot(), attachment.selfYRot(), attachment.selfZRot(), attachment.scale());
+                } else {
+                    EquipmentAttachments.attachRoot(bomb, vehicle, ready.definition().id(),
+                            surface.position(), surface.outwardNormal());
+                }
+            }
         }
         return complete(player, stack, ready, outcome);
     }

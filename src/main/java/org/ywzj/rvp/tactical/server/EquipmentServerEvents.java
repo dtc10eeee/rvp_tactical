@@ -5,8 +5,10 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.OnDatapackSyncEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -32,13 +34,15 @@ public final class EquipmentServerEvents {
         event.addListener(EquipmentReloadListener.INSTANCE);
     }
 
-    /** 数据包同步时把“武器 ID → 结构模型 ID”与放置式定义集合发给客户端（F3+B 线框与右键载具 mesh 取点用）。 */
+    /** 数据包同步时把“武器 ID → 结构模型 ID / 道具定义 ID”与放置式定义集合发给客户端。 */
     @SubscribeEvent
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         Map<ResourceLocation, ResourceLocation> mapping = new LinkedHashMap<>();
         Set<ResourceLocation> placeables = new LinkedHashSet<>();
+        Map<ResourceLocation, ResourceLocation> definitionsByWeapon = new LinkedHashMap<>();
         for (EquipmentDefinition definition : ServerEquipmentCatalog.current().definitions().values()) {
             if (definition.isNative()) {
+                definitionsByWeapon.put(definition.rvpWeapon(), definition.id());
                 if (definition.structureModel() != null) {
                     mapping.put(definition.rvpWeapon(), definition.structureModel());
                 }
@@ -47,14 +51,29 @@ public final class EquipmentServerEvents {
                 }
             }
         }
-        if (mapping.isEmpty() && placeables.isEmpty()) {
+        if (mapping.isEmpty() && placeables.isEmpty() && definitionsByWeapon.isEmpty()) {
             return;
         }
-        S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping, placeables);
+        S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping, placeables, definitionsByWeapon);
         if (event.getPlayer() != null) {
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), message);
         } else {
             TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), message);
+        }
+    }
+
+    /** 玩家登录/重生时补发当前所有贴附挂点，保证后进玩家也能看到贴在载具骨骼上的道具模型。 */
+    @SubscribeEvent
+    public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            EquipmentAttachments.syncAllTo(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            EquipmentAttachments.syncAllTo(player);
         }
     }
 
