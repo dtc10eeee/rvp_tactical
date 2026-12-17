@@ -74,14 +74,33 @@ async function main(){
  ct.fillStyle='#e4edf0';ct.font='bold 18px Consolas';ct.fillText(n,10,Y+62);ct.font='15px Consolas';ct.fillText(clip.animation_length+' s',10,Y+88)
  let frames=({idle:[0,.25,.5,.75,1],fire:[0,.05,.118,.37,clip.animation_length],reload:[.12,.21,.37,.49,.61,.76,1],holster:[0,.32,.52,.74,1]})[n]||[0,.22,.5,.77,1]
  for(let [ii,r] of frames.entries()){
- let t=n==='fire'?r:r*clip.animation_length,U=1140/frames.length,X=111+ii*U
+ let t=n==='fire'?r:r*clip.animation_length,U=floor(1140/frames.length),X=111+ii*U
  ct.fillStyle=(row+ii)%2?'#c7d3dc':'#dce4eb';ct.fillRect(X,Y,U-3,140)
  let drop=n==='equip'||n==='holster',reload=n==='reload'
- let view=await draw((U-3)*2,280,-1.34,.24,0,reload?6.65:drop?8.2:14.1,clip.bones,t,[reload?-5:i?-7:-4,drop?-7:reload?-3:n.startsWith('aim')?3.6:1.6])
+ let view=await draw((U-3)*2,280,-1.34,.24,0,reload?7.7:drop?6.7:14.1,clip.bones,t,[reload?-5:i?-7:-4,drop?-6:reload?-4:n.startsWith('aim')?3.6:1.6])
  ct.drawImage(view,X,Y,U-3,140);ct.fillStyle='#30495c';ct.font='13px Consolas';ct.fillText(t.toFixed(3)+' s',X+6,Y+132)
  }
  }
  save(sheet,dir+'preview.png')
+ if(process.argv.includes('--gif')){
+ const {GifEncoder}=require(lib+'@napi-rs/canvas'),W=640,H=360,cv=createCanvas(W,H),g=cv.getContext('2d'),enc=new GifEncoder(W,H,{quality:8})
+ const seq=clips['animation.'+k+'.reload']
+ g.imageSmoothingQuality='high'
+ for(let frame=0;frame<=ceil(25*seq.animation_length);frame++){
+  let time=min(frame*.04,seq.animation_length)
+  g.fillStyle='#192733';g.fillRect(0,0,W,H)
+  let grad=g.createLinearGradient(0,38,0,H);grad.addColorStop(0,'#edf1f4');grad.addColorStop(1,'#bacbd6')
+  g.fillStyle=grad;g.fillRect(0,38,W,313)
+  g.font='bold 17px Consolas';g.fillStyle='#fff';g.fillText((i?'FGM-148':'FIM-92')+'   /   RELOAD',15,25)
+  g.fillStyle='#ffbb53';g.fillText('● R',298,25);g.fillStyle='#5bdbff';g.fillText('● L',356,25)
+  g.fillStyle='#fff';g.fillText(time.toFixed(2)+' / '+seq.animation_length+' s',480,25)
+  let view=await draw(1280,626,-1.08,.25,0,i?30:26,seq.bones,time,[i?-8:-2,i?-4:-3])
+  g.drawImage(view,0,38,640,313)
+  g.fillStyle='#eca54e';g.fillRect(0,H-9,W*time/seq.animation_length,9)
+  enc.addFrame(new Uint8Array(g.getImageData(0,0,W,H).data.buffer),W,H,{delay:frame==0||time>=seq.animation_length?570:40})
+ }
+ fs.writeFileSync(dir+'reload.gif',enc.finish())
+ }
  }
  for(let j=0;j<2;j++){
  let x=i*480+230*j;ctx.fillStyle='#52616b';ctx.fillRect(x+3,304,224,224);ctx.drawImage(await loadImage(A+'textures/gui/launcher/'+k+'_scope'+(j?'_thermal':'')+'.png'),x+3,304,224,224)

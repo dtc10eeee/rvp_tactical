@@ -97,6 +97,12 @@ def make(k):
      if 0 in f or 17 in f:
       u=(v[f,:2]-[-.24,10.8])*[.005,-.005]+[.57,1.071]
     if i==14 and 72 in f:continue
+    # Keep the small raised plate off the white gutter after downsampling.
+    if i==14 and 144<=h<=167:
+     u=u.copy()
+     u[:,0]=.450+(u[:,0]-.442)*.94
+     u[:,1]=.028+(u[:,1]-.019)*.84
+     if h>=151 and min(u[:,0])>.58:u[:,1]=.045+(u[:,1]-.042)*.46
    else:
     if group[f[0]] in (4,5,16,28,29):name='scope'
     if 2654 in f or 2379 in f:continue

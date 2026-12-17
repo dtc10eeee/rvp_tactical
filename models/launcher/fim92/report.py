@@ -22,7 +22,7 @@ for k in ['fim92','javelin']:
   for b in bones:
    if b['name']!='root':assert b['parent'] in names
    assert b['name'] not in names;names[b['name']]=b['pivot']
-   if b['name'] in ('hand_l','hand_r','muzzle'):assert 'poly_mesh' not in b and b['parent']=='weapon'
+   if b['name'] in ('hand_l','hand_r','muzzle'):assert 'poly_mesh' not in b and b['parent']==('tube' if j and b['name']=='muzzle' else 'weapon')
    if 'poly_mesh' not in b:continue
    mesh=b['poly_mesh'];assert mesh['normalized_uvs']
    V,N,U=[np.array(mesh[n])for n in ['positions','normals','uvs']]
@@ -86,11 +86,11 @@ Bedrock geometry 1.12.0，poly_mesh，16 模型单位为 1 格。轴向 +Z 指�
 | 骨骼 | Bedrock JSON pivot | 用途 |
 | --- | --- | --- |
 """
- roles=dict(root='整体放置',weapon='持握和后坐，父骨为 root',hand_l='左手挂点，换弹时离开握位',hand_r='右手挂点，始终随握把',missile='可隐藏的筒内弹',muzzle='筒口轴心，出弹定位',clu='CLU 目镜',scope='侧瞄具中心',cover_front='前盖铰点',cover_back='后盖铰点')
+ roles=dict(tube='可分离筒体，父骨为 weapon',root='整体放置',weapon='持握和后坐，父骨为 root',hand_l='左手挂点，扶稳 CLU' if j else '左手挂点，取下和装回前盖',hand_r='右手挂点，移开和接回发射筒' if j else '右手挂点，持握翻筒',missile='可隐藏的筒内弹',muzzle='筒口轴心，出弹定位',clu='CLU 目镜',scope='侧瞄具中心',cover_front='前盖铰点',cover_back='后盖铰点')
  data+='\n'.join(f'| {n} | {v} | {roles[n]} |' for n,v in bones.items())
  data+=f"""
 
-其余骨骼都挂在 weapon 下。hand_r、hand_l 和 muzzle 为空骨骼。挂接玩家手臂时取当前骨骼变换和枢轴，避免重复加父骨偏移。pivots.json 是转换器的预览坐标，X 与上表相反。
+{'筒口、筒内弹和前后盖随 tube 运动，CLU 和手部标记挂在 weapon。' if j else '除根骨骼外，各部件都挂在 weapon。'}hand_r、hand_l 和 muzzle 为空骨骼。挂接玩家手臂时取当前骨骼变换和枢轴，避免重复加父骨偏移。pivots.json 是转换器的预览坐标，X 与上表相反。
 
 ## 动画接入
 
@@ -102,7 +102,7 @@ Bedrock animation 1.8.0，第一与第三人称共用 animation.{k}.<clip>。时
 
 - equip、aim_out、reload 结束接 idle 起点。holster 结束移出视野并停止绘制。
 - aim_in 在 84% 切入 2D 镜片。Bedrock 的 loop 写作 hold_on_last_frame，SBM 2.6.0 的布尔循环字段按单次解析。请在 AnimationRunner 保留末帧，采样时间上限为 {clips['animation.'+k+'.aim_in']['animation_length']} 秒。aim_out 由同一姿势开始。
-- 预览坐标下第一人称参考平移为 [-3.8, -5.4, 6.8] 模型单位，aim_in 末帧使 {scope} 对准 [0, 0, 4.65]。实际相机矩阵、FOV 和手臂绑定需要在客户端确认。
+- 预览坐标下第一人称参考平移为 [-3.84, -4.16, 6.72] 模型单位，aim_in 末帧使 {scope} 对准 [0, 0, {3.38 if j else 4.25}]。实际相机矩阵、FOV 和手臂绑定需要在客户端确认。
 - fire 以 idle 起点为基准，后坐结束回到同一握姿。瞄准发射时可将 weapon 后坐增量叠在瞄准姿势上。launch 同步出弹、播放发射声和隐藏 missile。动作本身将该骨缩小至 0.0001，切换动作后仍需由弹药状态保持隐藏，直至 reload 的 insert 恢复。seated 为完全推入，complete 结束换弹。
 - reload 起点播放同名整轨。音效为自主合成的 48 kHz 单声道 Ogg Vorbis。fire_1p、fire_3p、fire_far 按视角和距离选择。locking 与 locked 可按状态循环。
 
@@ -110,9 +110,9 @@ Bedrock animation 1.8.0，第一与第三人称共用 animation.{k}.<clip>。时
 
 装备 256 × 256，物品 64 × 64 透明底。两张镜片均为 1024 × 1024，中心 (512, 512)，{'圆角矩形开窗 914 × 708，绿色日间分划。平射和攻顶图标留给运行时。' if j else '圆形开窗半径 449，琥珀色日间分划。'}热成像使用浅色分划，仅覆盖画面，场景热成像由模组渲染。按屏幕高度等比绘制并水平居中，宽屏两侧填充 #04070a，倍率只影响场景。
 
-源目录为 {base.as_posix()} 。输入文件和校验值见 sources.json。仅参考 SBW 的 animations/javelin.animation.json 和 animations/igla_9k38.animation.json 的换弹节奏，未使用 TACZ。未复制参考工程的关键帧、模型、贴图、音效或图标。图标来自本次模型渲染。
+源目录为 {base.as_posix()} 。输入文件和校验值见 sources.json。参考 SBW 的 animations/{'javelin' if j else 'igla_9k38'}.animation.json 和同名 geo 文件的分件关系、换弹节奏，参考 JavelinItemModel.java、IglaItemModel.java、ClientEventHandler.kt 的举镜和回弹风格。收放、托手跟进和后坐余摆参考 TACZ 的 animations/rpg7.animation.json。{'左手稳住 CLU，右手抬离筒体、侧翻下撤、接回入座，再回握。' if j else '右手上翻筒身再下摆，左手取下前盖并在装入后带回，最后压盖复位。'}未复制参考工程的关键帧、模型、贴图、音效或图标。图标来自本次模型渲染。
 
-preview.png 为脚本按动画关键帧采样的侧视图，橙点对应右手，蓝点对应左手。已使用 SBM 2.6.0 和 RVP 同样的骨骼保留选项进行离线烘焙及 BedrockAnimation.createAnimation 检查。未做游戏内联调。共享转换和校验脚本在 ../fim92，贴图与预览脚本在 ../javelin。重建顺序为 mesh.py、anim.py、audio.py、art.cjs、render.cjs、check.py、report.py，工作目录为 ywzj_rvp_tactical。
+preview.png 为脚本按动画关键帧采样的侧视图，橙点对应右手，蓝点对应左手。reload.gif 为换弹预览。图集前 224 行是发射器，后 32 行是筒内附件，不可直接覆盖原版整图。已使用 SBM 2.6.0 和 RVP 同样的骨骼保留选项进行离线烘焙及 BedrockAnimation.createAnimation 检查。未做游戏内联调。共享转换和校验脚本在 ../fim92，贴图与预览脚本在 ../javelin。重建顺序为 mesh.py、anim.py、audio.py、art.cjs、render.cjs、blockbench.py、check.py、report.py，工作目录为 ywzj_rvp_tactical。
 """
  (folder/'notes.md').write_text(data,encoding='utf8')
  print(name,len(artifacts),'files OK',size(sz),tc,mc)
