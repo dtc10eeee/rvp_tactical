@@ -103,6 +103,10 @@ class ProjectContentPackTest {
         // 压炸/弹药命中判定用结构模型（LV 结构模型目录 data/<ns>/models/bedrock/*.structure.json）
         json("data/rvp_gadget/models/bedrock/equipment/at_mine.structure.json");
         json("data/rvp_gadget/models/bedrock/equipment/c4.structure.json");
+        // 自解压安装器版本清单（TacticalPackInstaller 读取 version 判断是否重解压）
+        JsonObject meta = json("pack.meta.json");
+        assertEquals("rvp_gadget", meta.get("namespace").getAsString());
+        assertTrue(Files.isRegularFile(PACK.resolve("pack.mcmeta")), "缺少内容包 pack.mcmeta");
 
         assertTrue(read("assets/rvp_gadget/lang/zh_cn.json").contains("equipment.rvp_gadget.c4"));
         assertTrue(read("assets/rvp_gadget/lang/zh_cn.json").contains("equipment.rvp_gadget.at_mine"));
