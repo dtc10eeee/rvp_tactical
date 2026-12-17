@@ -38,6 +38,8 @@ public final class EquipmentService {
     private static final double VEHICLE_PLACE_REACH = 6.0D;
     /** 放置/贴载具时弹体压向目标表面的初始速度，单位格/Tick；只用于首刻触发 RVP 吸附/贴附。 */
     private static final double PLACE_PRESS_SPEED = 0.2D;
+    /** 贴载具时沿命中面法线压入的最大距离，单位格；网格命中点在 OBB 外侧时靠这段位移进入 OBB。 */
+    private static final double VEHICLE_MESH_PRESS_DISTANCE = 0.8D;
 
     public enum Failure {
         NOT_READY,
@@ -134,10 +136,21 @@ public final class EquipmentService {
         return complete(player, stack, ready, outcome);
     }
 
+    /** 物品栈对应当前目录中的放置式（PLACEABLE）定义时返回 true；用于决定右键载具走客户端 mesh 取点流程。 */
+    public boolean isPlaceableStack(ItemStack stack) {
+        EquipmentStackData stackData = EquipmentStackData.read(stack).orElse(null);
+        if (stackData == null) {
+            return false;
+        }
+        return ServerEquipmentCatalog.current().definition(stackData.definition())
+                .map(definition -> definition.kind() == EquipmentKind.PLACEABLE)
+                .orElse(false);
+    }
+
     /**
      * 手持战术道具右键载具（已由交互事件拦截上车）：投掷式按普通投掷使用；
-     * 放置式若武器支持贴附载具（deployment_data.stick_to_vehicle=true），在玩家视线的载具表面外侧生成，
-     * 压向载具使 RVP 首刻将其附着到宿主载具并跟随移动（宿主不触发地雷、不在地雷爆炸波及范围内）。
+     * 放置式若武器支持贴附载具（deployment_data.stick_to_vehicle=true），按服务端 OBB 采样在载具表面生成，
+     * 压向载具使 RVP 首刻将其附着到宿主载具并跟随移动（客户端 mesh 命中包缺失时的兜底）。
      */
     public UseResult useOnVehicle(ServerPlayer player, ItemStack stack, AbstractVehicle vehicle) {
         Preparation preparation = prepare(player, stack);
@@ -150,17 +163,57 @@ public final class EquipmentService {
             // C4 等投掷式：对着载具右键就是扔出去
             return useItem(player, stack);
         }
+        UseResult unsupported = checkVehicleStickable(player, ready);
+        if (unsupported != null) {
+            return unsupported;
+        }
+        Vec3 eye = player.getEyePosition();
+        Vec3 look = player.getViewVector(1.0F).normalize();
+        return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look));
+    }
+
+    /**
+     * 客户端饰品同款 mesh 射线命中点入口：在客户端渲染网格命中点直接生成弹体并沿法线压入。
+     * 命中点在 OBB 内时 RVP 首刻裁剪返回起点、精确停在命中点；在 OBB 外时沿法线压入到 OBB 表面；
+     * 法线方向 0.8 格内够不到 OBB 时退回视线 OBB 采样。
+     */
+    public UseResult useOnVehicleAt(ServerPlayer player, ItemStack stack, AbstractVehicle vehicle,
+                                    Vec3 hitPos, Vec3 normal) {
+        Preparation preparation = prepare(player, stack);
+        if (preparation.failure() != null) {
+            return preparation.failure();
+        }
+        Ready ready = preparation.ready();
+        if (ready.definition().kind() != EquipmentKind.PLACEABLE) {
+            return UseResult.failed(Failure.NOT_SUPPORTED);
+        }
+        UseResult unsupported = checkVehicleStickable(player, ready);
+        if (unsupported != null) {
+            return unsupported;
+        }
+        Vec3 outward = normal.lengthSqr() > 1.0E-8D ? normal.normalize() : new Vec3(0.0D, 1.0D, 0.0D);
+        if (RVP_PhysicsOnlyCollisionHelper.closestNonPhysicsOnlyHit(vehicle, hitPos,
+                hitPos.add(outward.scale(-VEHICLE_MESH_PRESS_DISTANCE))) == null) {
+            Vec3 eye = player.getEyePosition();
+            Vec3 look = player.getViewVector(1.0F).normalize();
+            return spawnOnVehicleSurface(player, stack, ready, vehicle, findVehicleSurface(vehicle, eye, look));
+        }
+        return spawnOnVehicleSurface(player, stack, ready, vehicle, new SurfaceHit(hitPos, outward));
+    }
+
+    private UseResult checkVehicleStickable(ServerPlayer player, Ready ready) {
         var deployment = ready.weapon().data().getDeploymentData();
         if (deployment == null || !deployment.isEnabled() || !deployment.isStickToVehicle()) {
             return fail(player, Failure.VEHICLE_PLACE_UNSUPPORTED, "message.rvp_gadget.vehicle_place_unsupported");
         }
-        Vec3 eye = player.getEyePosition();
-        Vec3 look = player.getViewVector(1.0F).normalize();
-        SurfaceHit surface = findVehicleSurface(vehicle, eye, look);
-        Vec3 spawnPosition = surface.position().add(surface.outwardNormal().scale(0.05D));
-        Vec3 motion = surface.outwardNormal().scale(-PLACE_PRESS_SPEED);
+        return null;
+    }
+
+    private UseResult spawnOnVehicleSurface(ServerPlayer player, ItemStack stack, Ready ready,
+                                            AbstractVehicle vehicle, SurfaceHit surface) {
+        Vec3 motion = surface.outwardNormal().scale(-VEHICLE_MESH_PRESS_DISTANCE);
         RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnOnVehicle(
-                ready.level(), player, ready.weapon(), spawnPosition, motion, player.getXRot(), player.getYRot());
+                ready.level(), player, ready.weapon(), surface.position(), motion, player.getXRot(), player.getYRot());
         if (outcome.spawned() && outcome.entityId() != null) {
             DeployedOrientationHandler.expectHostSurface(outcome.entityId(), vehicle.getUUID(), surface.outwardNormal());
         }

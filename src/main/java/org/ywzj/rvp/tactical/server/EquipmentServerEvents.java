@@ -1,7 +1,9 @@
 package org.ywzj.rvp.tactical.server;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.OnDatapackSyncEvent;
@@ -30,19 +32,25 @@ public final class EquipmentServerEvents {
         event.addListener(EquipmentReloadListener.INSTANCE);
     }
 
-    /** 数据包同步时把“武器 ID → 结构模型 ID”发给客户端，供 F3+B 调试线框绘制待发弹 OBB。 */
+    /** 数据包同步时把“武器 ID → 结构模型 ID”与放置式定义集合发给客户端（F3+B 线框与右键载具 mesh 取点用）。 */
     @SubscribeEvent
     public static void onDatapackSync(OnDatapackSyncEvent event) {
         Map<ResourceLocation, ResourceLocation> mapping = new LinkedHashMap<>();
+        Set<ResourceLocation> placeables = new LinkedHashSet<>();
         for (EquipmentDefinition definition : ServerEquipmentCatalog.current().definitions().values()) {
-            if (definition.isNative() && definition.structureModel() != null) {
-                mapping.put(definition.rvpWeapon(), definition.structureModel());
+            if (definition.isNative()) {
+                if (definition.structureModel() != null) {
+                    mapping.put(definition.rvpWeapon(), definition.structureModel());
+                }
+                if (definition.kind() == org.ywzj.rvp.tactical.data.EquipmentKind.PLACEABLE) {
+                    placeables.add(definition.id());
+                }
             }
         }
-        if (mapping.isEmpty()) {
+        if (mapping.isEmpty() && placeables.isEmpty()) {
             return;
         }
-        S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping);
+        S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping, placeables);
         if (event.getPlayer() != null) {
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), message);
         } else {
