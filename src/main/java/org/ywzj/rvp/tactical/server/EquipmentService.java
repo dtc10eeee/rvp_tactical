@@ -162,7 +162,7 @@ public final class EquipmentService {
         RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnOnVehicle(
                 ready.level(), player, ready.weapon(), spawnPosition, motion, player.getXRot(), player.getYRot());
         if (outcome.spawned() && outcome.entityId() != null) {
-            DeployedOrientationHandler.expectSurfaceNormal(outcome.entityId(), surface.outwardNormal());
+            DeployedOrientationHandler.expectHostSurface(outcome.entityId(), vehicle.getUUID(), surface.outwardNormal());
         }
         return complete(player, stack, ready, outcome);
     }

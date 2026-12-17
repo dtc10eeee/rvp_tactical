@@ -8,34 +8,67 @@ import java.util.Set;
 import java.util.UUID;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.ywzj.rvp.entity.projectile.RVP_BombEntity;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+import org.ywzj.rvp.weapon.util.RVP_ObbHitUtil;
+import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
+import org.ywzj.vehicle.vehicle.structure.OBB;
 
 /**
- * 待发 C4 的贴面姿态修正（附属侧，不改 RVP）：RVP 弹体飞行时俯仰随速度，落地进入待发态后
- * 实体朝向仍保持落地瞬间的俯冲角，模型会一半陷入方块面。这里在服务端每刻跟踪账本中自己的
- * 弹体：飞行时记录上一刻位置，一旦观察到 {@code rvp$isDeployed()} 变真，就用
- * “上一刻位置 − 当前落点” 反推贴附面朝外法线，调用原版 {@code setRot} 把模型底面转正贴合表面。
- * 地雷（deploy_on_spawn 出生即部署）没有飞行位置，直接按顶面朝上保持正立。
+ * 待发 C4/地雷的贴面姿态维护（附属侧，不改 RVP）：RVP 弹体飞行时俯仰随速度，落地后实体朝向仍保持
+ * 落地瞬间的俯冲角；贴在载具上时 RVP 的 {@code tickHostFollow} 只跟随位置不改朝向，模型会保持世界朝向
+ * （看起来像有双稳）。这里在服务端每刻跟踪账本中自己的弹体：
+ * <ul>
+ *   <li>贴方块：待发首刻按放置面法线/上一刻飞行方向反推表面法线，把模型底面转正贴面；</li>
+ *   <li>贴载具：记录相对宿主载具的局部表面法线与偏航差，每刻用宿主当前 {@code rotYXZ()} 还原世界法线
+ *       并更新实体偏航/俯仰，使模型随宿主转向、俯仰一起转动。</li>
+ * </ul>
  */
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DeployedOrientationHandler {
 
+    /** 贴载具后判定弹体确实位于宿主 OBB 表面的最大距离，单位格。 */
+    private static final double HOST_BIND_DISTANCE = 0.25D;
+    private static final double HOST_BIND_DISTANCE_SQ = HOST_BIND_DISTANCE * HOST_BIND_DISTANCE;
+    /** 姿态变化小于该值时不重复写实体朝向，避免无意义的同步包。 */
+    private static final float ROTATION_EPSILON = 1.0E-3F;
+
     private static final Map<UUID, Vec3> lastFlyingPos = new HashMap<>();
-    /** 主动放置（方块面/载具表面）时已知的朝外法线，待发态首刻优先按它定姿态。 */
+    /** 主动放置到方块面时已知的朝外法线，待发首刻按它定姿态。 */
     private static final Map<UUID, Vec3> expectedSurfaceNormals = new HashMap<>();
+    /** 通过右键载具放置时登记的宿主与放置面世界法线，待发首刻校验后转为相对宿主的绑定。 */
+    private static final Map<UUID, PendingHost> pendingHosts = new HashMap<>();
+    /** 已确认贴在载具上的道具：宿主 UUID、相对宿主坐标系的局部法线与偏航差。 */
+    private static final Map<UUID, HostBinding> hostBindings = new HashMap<>();
+    /** 已完成一次性静态姿态计算的弹体。 */
     private static final Set<UUID> handled = new HashSet<>();
+
+    private record PendingHost(UUID hostUuid, Vec3 worldNormal) {}
+
+    private record HostBinding(UUID hostUuid, Vec3 localNormal, float localYawOffset) {}
+
+    private record HostHit(AbstractVehicle vehicle, Vec3 worldNormal) {}
 
     private DeployedOrientationHandler() {}
 
-    /** 放置入口登记弹体应贴合的表面朝外法线（载具 OBB 命中法线 / 方块命中面法线）。 */
+    /** 放置到方块面时登记表面朝外法线。 */
     public static void expectSurfaceNormal(UUID entityId, Vec3 outwardNormal) {
         expectedSurfaceNormals.put(entityId, outwardNormal.normalize());
+    }
+
+    /** 右键载具放置时登记宿主与放置面世界法线；待发态确认贴上宿主后转成随宿主旋转的绑定。 */
+    public static void expectHostSurface(UUID entityId, UUID hostUuid, Vec3 worldNormal) {
+        pendingHosts.put(entityId, new PendingHost(hostUuid, worldNormal.normalize()));
     }
 
     @SubscribeEvent
@@ -45,10 +78,13 @@ public final class DeployedOrientationHandler {
         }
         List<DeliveryLedger.DeliveryLink> links = EquipmentService.INSTANCE.deliveryLedger().allLinks();
         if (links.isEmpty()) {
-            if (!lastFlyingPos.isEmpty() || !handled.isEmpty() || !expectedSurfaceNormals.isEmpty()) {
+            if (!lastFlyingPos.isEmpty() || !handled.isEmpty() || !expectedSurfaceNormals.isEmpty()
+                    || !pendingHosts.isEmpty() || !hostBindings.isEmpty()) {
                 lastFlyingPos.clear();
                 handled.clear();
                 expectedSurfaceNormals.clear();
+                pendingHosts.clear();
+                hostBindings.clear();
             }
             return;
         }
@@ -65,23 +101,47 @@ public final class DeployedOrientationHandler {
             }
             UUID id = link.entityId();
             aliveLinks.add(id);
-            if (bomb.rvp$isDeployed()) {
-                if (!handled.add(id)) {
-                    continue;
-                }
-                Vec3 previous = lastFlyingPos.remove(id);
-                Vec3 expected = expectedSurfaceNormals.remove(id);
-                Vec3 normal = expected != null
-                        ? expected
-                        : previous != null ? previous.subtract(bomb.position()) : new Vec3(0.0D, 1.0D, 0.0D);
-                DeployOrientation.PitchYaw pose = DeployOrientation.forNormal(
-                        normal.x, normal.y, normal.z, bomb.getYRot());
-                bomb.setYRot(pose.yaw());
-                bomb.setXRot(pose.pitch());
-            } else {
+            if (!bomb.rvp$isDeployed()) {
                 handled.remove(id);
                 lastFlyingPos.put(id, bomb.position());
+                continue;
             }
+            if (updateHostBound(level, id, bomb)) {
+                continue;
+            }
+            if (!handled.add(id)) {
+                continue;
+            }
+            Vec3 previous = lastFlyingPos.remove(id);
+            Vec3 expected = expectedSurfaceNormals.remove(id);
+            PendingHost pending = pendingHosts.remove(id);
+            if (pending != null) {
+                Entity hostEntity = level.getEntity(pending.hostUuid());
+                if (hostEntity instanceof AbstractVehicle host && host.isAlive() && !host.isDestroyed()
+                        && distanceSqToVehicle(host, bomb.position()) <= HOST_BIND_DISTANCE_SQ) {
+                    HostBinding binding = createBinding(host, pending.worldNormal(), bomb.getYRot());
+                    hostBindings.put(id, binding);
+                    applyHostOrientation(bomb, host, binding);
+                    continue;
+                }
+            }
+            if (previous != null) {
+                Vec3 incoming = bomb.position().subtract(previous);
+                HostHit hostHit = findHostHit(level, bomb.position(), incoming);
+                if (hostHit != null) {
+                    HostBinding binding = createBinding(hostHit.vehicle(), hostHit.worldNormal(), bomb.getYRot());
+                    hostBindings.put(id, binding);
+                    applyHostOrientation(bomb, hostHit.vehicle(), binding);
+                    continue;
+                }
+            }
+            Vec3 normal = expected != null
+                    ? expected
+                    : previous != null ? previous.subtract(bomb.position()) : new Vec3(0.0D, 1.0D, 0.0D);
+            if (normal.lengthSqr() < 1.0E-8D) {
+                normal = new Vec3(0.0D, 1.0D, 0.0D);
+            }
+            applyWorldNormal(bomb, normal, bomb.getYRot());
         }
         if (lastFlyingPos.size() > aliveLinks.size()) {
             lastFlyingPos.keySet().retainAll(aliveLinks);
@@ -92,6 +152,126 @@ public final class DeployedOrientationHandler {
         if (expectedSurfaceNormals.size() > aliveLinks.size()) {
             expectedSurfaceNormals.keySet().retainAll(aliveLinks);
         }
+        if (pendingHosts.size() > aliveLinks.size()) {
+            pendingHosts.keySet().retainAll(aliveLinks);
+        }
+        if (hostBindings.size() > aliveLinks.size()) {
+            hostBindings.keySet().retainAll(aliveLinks);
+        }
+    }
+
+    /** 已绑定宿主的弹体每刻按宿主当前旋转更新朝向；宿主暂时未加载时保持原姿态。 */
+    private static boolean updateHostBound(ServerLevel level, UUID id, RVP_BombEntity bomb) {
+        HostBinding binding = hostBindings.get(id);
+        if (binding == null) {
+            return false;
+        }
+        Entity hostEntity = level.getEntity(binding.hostUuid());
+        if (hostEntity == null) {
+            return true;
+        }
+        if (hostEntity instanceof AbstractVehicle host && host.isAlive() && !host.isDestroyed()) {
+            applyHostOrientation(bomb, host, binding);
+            handled.add(id);
+            lastFlyingPos.remove(id);
+            expectedSurfaceNormals.remove(id);
+            pendingHosts.remove(id);
+            return true;
+        }
+        hostBindings.remove(id);
+        return false;
+    }
+
+    private static HostBinding createBinding(AbstractVehicle host, Vec3 worldNormal, float bombYaw) {
+        Vector3f local = worldNormal.toVector3f();
+        new Quaternionf(host.rotYXZ()).invert().transform(local);
+        if (local.lengthSquared() > 1.0E-9F) {
+            local.normalize();
+        } else {
+            local.set(0.0F, 1.0F, 0.0F);
+        }
+        float yawOffset = Mth.wrapDegrees(bombYaw - host.getYRot());
+        return new HostBinding(host.getUUID(), new Vec3(local.x, local.y, local.z), yawOffset);
+    }
+
+    private static void applyHostOrientation(RVP_BombEntity bomb, AbstractVehicle host, HostBinding binding) {
+        Vector3f worldNormal = binding.localNormal().toVector3f();
+        host.rotYXZ().transform(worldNormal);
+        float horizontalSq = worldNormal.x * worldNormal.x + worldNormal.z * worldNormal.z;
+        if (horizontalSq > 1.0E-8F) {
+            applyWorldNormal(bomb, new Vec3(worldNormal.x, worldNormal.y, worldNormal.z), bomb.getYRot());
+        } else {
+            // 顶/底面法线竖直时偏航由法线无法确定，改为跟随宿主偏航保持挂载时的相对偏航。
+            float pitch = worldNormal.y >= 0.0F ? 0.0F : 180.0F;
+            float yaw = host.getYRot() + binding.localYawOffset();
+            applyPose(bomb, pitch, yaw);
+        }
+    }
+
+    private static void applyWorldNormal(RVP_BombEntity bomb, Vec3 normal, float fallbackYaw) {
+        DeployOrientation.PitchYaw pose = DeployOrientation.forNormal(
+                normal.x, normal.y, normal.z, fallbackYaw);
+        applyPose(bomb, pose.pitch(), pose.yaw());
+    }
+
+    private static void applyPose(RVP_BombEntity bomb, float pitch, float yaw) {
+        boolean yawChanged = Math.abs(Mth.wrapDegrees(yaw - bomb.getYRot())) > ROTATION_EPSILON;
+        boolean pitchChanged = Math.abs(pitch - bomb.getXRot()) > ROTATION_EPSILON;
+        if (yawChanged) {
+            bomb.setYRot(yaw);
+        }
+        if (pitchChanged) {
+            bomb.setXRot(pitch);
+        }
+    }
+
+    /** 在弹体附近找弹体正好贴在表面上的载具，并用最近 OBB 面的外法线作为表面法线。 */
+    @Nullable
+    private static HostHit findHostHit(ServerLevel level, Vec3 pos, Vec3 incomingVelocity) {
+        AABB search = new AABB(pos, pos).inflate(1.0D);
+        AbstractVehicle bestVehicle = null;
+        OBB bestObb = null;
+        double bestDistanceSq = HOST_BIND_DISTANCE_SQ;
+        for (AbstractVehicle vehicle : level.getEntitiesOfClass(AbstractVehicle.class, search)) {
+            if (!vehicle.isAlive() || vehicle.isDestroyed()) {
+                continue;
+            }
+            for (OBB obb : vehicle.getOBBs()) {
+                if (obb == null) {
+                    continue;
+                }
+                double distanceSq = distanceSqToObb(obb, pos);
+                if (distanceSq < bestDistanceSq) {
+                    bestDistanceSq = distanceSq;
+                    bestObb = obb;
+                    bestVehicle = vehicle;
+                }
+            }
+        }
+        if (bestVehicle == null || bestObb == null) {
+            return null;
+        }
+        Vec3 incoming = incomingVelocity.lengthSqr() > 1.0E-12D ? incomingVelocity : new Vec3(0.0D, -1.0D, 0.0D);
+        return new HostHit(bestVehicle, RVP_ObbHitUtil.faceNormalAtHit(bestObb, pos, incoming));
+    }
+
+    private static double distanceSqToVehicle(AbstractVehicle vehicle, Vec3 pos) {
+        double best = Double.MAX_VALUE;
+        for (OBB obb : vehicle.getOBBs()) {
+            if (obb != null) {
+                best = Math.min(best, distanceSqToObb(obb, pos));
+            }
+        }
+        return best;
+    }
+
+    private static double distanceSqToObb(OBB obb, Vec3 pos) {
+        Vector3f local = obb.worldToLocal(pos.toVector3f(), obb.getAxes());
+        Vector3f extents = obb.extents();
+        float dx = Math.max(0.0F, Math.abs(local.x) - extents.x);
+        float dy = Math.max(0.0F, Math.abs(local.y) - extents.y);
+        float dz = Math.max(0.0F, Math.abs(local.z) - extents.z);
+        return dx * dx + dy * dy + dz * dz;
     }
 
     private static ServerLevel levelOf(MinecraftServer server, DeliveryLedger.DeliveryLink link) {
