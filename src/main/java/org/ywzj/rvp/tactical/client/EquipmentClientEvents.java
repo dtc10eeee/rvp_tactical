@@ -1,6 +1,7 @@
 package org.ywzj.rvp.tactical.client;
 
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
@@ -8,6 +9,8 @@ import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+import org.ywzj.rvp.tactical.client.render.PlacedDeviceRenderer;
+import org.ywzj.rvp.tactical.registry.EquipmentRegistries;
 
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, value = Dist.CLIENT,
         bus = Mod.EventBusSubscriber.Bus.MOD)
@@ -23,6 +26,11 @@ public final class EquipmentClientEvents {
     @SubscribeEvent
     public static void onRegisterReloadListeners(RegisterClientReloadListenersEvent event) {
         event.registerReloadListener(EquipmentDisplayReloadListener.INSTANCE);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
+        event.registerEntityRenderer(EquipmentRegistries.PLACED_DEVICE.get(), PlacedDeviceRenderer::new);
     }
 
     @SubscribeEvent

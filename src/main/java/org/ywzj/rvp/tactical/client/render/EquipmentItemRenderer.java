@@ -99,15 +99,17 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
 
     /**
      * 发射器第三人称渲染（对照 TACZ SbmGunTransforms.applyThirdPerson / SBW 骨骼挂点做法）：
-     * 在 ItemInHandLayer 的手部空间里（-Z 为角色前方、+Y 向上），把模型绕 Y 转 180° 使 +Z 筒口朝前，
-     * 再把模型右手握持骨 hand_r（左手上下文为 hand_l）对齐到手部原点，不叠加 +0.5 方块居中偏移。
-     * 显示定义的 third_person 变换仅提供缩放与微小平移。
+     * 在 ItemInHandLayer 的手部空间里（-Z 为角色前方、+Y 向上），先抵消 ItemRenderer 对自定义模型统一施加的
+     * -0.5 居中平移，再把模型绕 Y 转 180° 使 +Z 筒口朝前，并把右手握持骨 hand_r（左手上下文为 hand_l）
+     * 对齐到手部原点。物品模型 JSON 的通用 display 变换已在 PassengerItemModel 中对发射器跳过，
+     * third_person 变换只提供微调平移、旋转与缩放。
      */
     private static void renderLauncherThirdPerson(ItemStack stack, VehicleBedrockModel model, EquipmentDisplay display,
                                                   ItemDisplayContext context, PoseStack poseStack,
                                                   MultiBufferSource buffer, int packedLight) {
         poseStack.pushPose();
         try {
+            poseStack.translate(0.5D, 0.5D, 0.5D);
             var instance = model.createBakedInstance();
             int missile = instance.getIndex("missile");
             if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
@@ -135,6 +137,11 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
             }
             poseStack.translate(offsetX, offsetY, offsetZ);
             poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+            if (transform != null && transform.rotation() != null) {
+                poseStack.mulPose(Axis.XP.rotationDegrees((float) transform.rotation().x()));
+                poseStack.mulPose(Axis.YP.rotationDegrees((float) transform.rotation().y()));
+                poseStack.mulPose(Axis.ZP.rotationDegrees((float) transform.rotation().z()));
+            }
             poseStack.scale(scale, scale, scale);
             poseStack.translate(-grip.x, -grip.y, -grip.z);
             EquipmentModelRenderer.render(model, instance, poseStack, buffer, display.texture(), packedLight);

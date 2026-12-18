@@ -11,6 +11,9 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.ywzj.rvp.countermeasure.RVP_JammingRuntime;
+import org.ywzj.rvp.entity.projectile.RVP_BaseBullet;
+import org.ywzj.rvp.entity.projectile.RVP_ProjectileMotion;
 import org.ywzj.rvp.guidance.RVP_EnumGuidanceType;
 import org.ywzj.rvp.guidance.RVP_GuidanceIntent;
 import org.ywzj.rvp.guidance.RVP_GuidanceRuntimeContext;
@@ -114,8 +117,22 @@ final class LauncherDesignation {
             if (type() == RVP_EnumGuidanceType.SACLOS) {
                 Vec3 target = commands.get(player.getUUID());
                 if (target == null) return RVP_GuidanceIntent.failed(type());
+                // 母包的 SACLOS 干扰判定（光电干扰机 OPTICAL）只在原 SACLOS 源里调用；
+                // 单兵分支绕过了原源，这里必须走同一 RVP_JammingRuntime 入口。
+                double jamStrength = RVP_JammingRuntime.tickAndResolve(projectile);
+                if (jamStrength > 0.0D) {
+                    Vec3 memory = projectile.getLastGuidancePos();
+                    if (memory == null) return RVP_GuidanceIntent.failed(type());
+                    Vec3 aim = target.subtract(player.getEyePosition());
+                    Vec3 dir = aim.lengthSqr() > 1.0E-6D
+                            ? aim.normalize() : player.getLookAngle().normalize();
+                    Vec3 jamTarget = applyJamming(projectile, dir, memory, jamStrength);
+                    projectile.setTargetPos(jamTarget);
+                    return RVP_GuidanceIntent.point(jamTarget, false, 1.0D, type());
+                }
+                projectile.jammingOffsetDir = Vec3.ZERO;
                 projectile.setTargetPos(target);
-                return RVP_GuidanceIntent.point(target, true, 1.0, type());
+                return RVP_GuidanceIntent.point(target, true, 1.0D, type());
             }
             Vec3 point = published.get(player.getUUID());
             if (point == null || RVP_SaclosOperatorSession.getDesignationPoint(player.getUUID()) != point) {
@@ -131,5 +148,52 @@ final class LauncherDesignation {
             projectile.setTargetPos(aim);
             return RVP_GuidanceIntent.point(aim, true, 1.0, type());
         }
+    }
+
+    /** 每 tick 直接旋转水平速度方向的上限（度），与母包 SACLOS 源一致。 */
+    private static final double JAM_HEADING_MAX_DEG = 80.0D;
+
+    /**
+     * 复刻母包 SACLOS 源的干扰偏转：切断玩家瞄准线，每 tick 把水平速度朝远离干扰机一侧旋转，
+     * 并把制导目标改为最后记忆点加横向/向下偏移，直至脱离干扰锥与宽限期。
+     */
+    private static Vec3 applyJamming(RVP_BaseBullet projectile, Vec3 dir, Vec3 point, double strength) {
+        double distToPoint = projectile.position().distanceTo(point);
+        double angular = distToPoint * Math.tan(Math.toRadians(projectile.jammingOffsetAngleDeg));
+        double wobble = Math.max(projectile.jammingOffsetBaseBlocks, angular) * strength;
+        rotateAwayFromJammer(projectile, dir, strength);
+        double side = projectile.jammingSideSign == 0.0D ? 1.0D : projectile.jammingSideSign;
+        Vec3 offset = horizontalPerp(dir).scale(side).scale(wobble)
+                .add(0.0D, -projectile.jammingOffsetDownBlocks * strength, 0.0D);
+        projectile.jammingOffsetDir = offset;
+        return point.add(offset);
+    }
+
+    private static void rotateAwayFromJammer(RVP_BaseBullet projectile, Vec3 dir, double strength) {
+        Vec3 velocity = projectile.getDeltaMovement();
+        double horizontalSpeed = Math.hypot(velocity.x, velocity.z);
+        if (horizontalSpeed <= 1.0E-6D) {
+            return;
+        }
+        double side = projectile.jammingSideSign == 0.0D ? 1.0D : projectile.jammingSideSign;
+        Vec3 heading = new Vec3(velocity.x, 0.0D, velocity.z).normalize();
+        Vec3 away = horizontalPerp(dir).scale(side).normalize();
+        double angle = Math.toRadians(Math.min(projectile.jammingHeadingRate * strength, JAM_HEADING_MAX_DEG));
+        Vec3 turned = heading.scale(Math.cos(angle)).add(away.scale(Math.sin(angle)));
+        if (turned.lengthSqr() <= 1.0E-8D) {
+            return;
+        }
+        turned = turned.normalize().scale(horizontalSpeed);
+        projectile.setDeltaMovement(new Vec3(turned.x, velocity.y, turned.z));
+        RVP_ProjectileMotion.recordAttackAngleDeflection(projectile);
+    }
+
+    private static Vec3 horizontalPerp(Vec3 dir) {
+        Vec3 horizontal = new Vec3(dir.x, 0.0D, dir.z);
+        if (horizontal.lengthSqr() <= 1.0E-8D) {
+            return new Vec3(1.0D, 0.0D, 0.0D);
+        }
+        Vec3 perp = horizontal.normalize().cross(new Vec3(0.0D, 1.0D, 0.0D));
+        return perp.lengthSqr() <= 1.0E-8D ? new Vec3(1.0D, 0.0D, 0.0D) : perp.normalize();
     }
 }

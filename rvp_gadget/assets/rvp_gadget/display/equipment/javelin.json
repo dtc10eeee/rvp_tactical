@@ -50,8 +50,8 @@
     },
     "third_person_right_hand": {
       "translation": [
-        0.0,
-        0.06,
+        0.05,
+        0.02,
         0.0
       ],
       "rotation": [
@@ -67,8 +67,8 @@
     },
     "third_person_left_hand": {
       "translation": [
-        0.0,
-        0.06,
+        0.05,
+        0.02,
         0.0
       ],
       "rotation": [

@@ -46,9 +46,10 @@ import org.ywzj.rvp.vehicle.RVP_ApsRuntimeManager;
 import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 
 /**
- * 自管放置设备实体（模型未就绪阶段无渲染，仅承载服务端行为）：
+ * 自管放置设备实体：
  * 哨戒机枪、运动传感器、放置型 APS、放置型医疗包与反炮兵雷达站。
  * 定义来自内容包 equipment JSON 的 components，行为参数全部数据驱动；实体不依赖 RVP 武器索引，也不作为 RVP 弹药存在。
+ * 客户端由 {@code PlacedDeviceRenderer} 按显示定义绘制（模型未到位时使用占位模型），缺失渲染器会导致实体渲染崩溃。
  */
 public class PlacedDeviceEntity extends Entity {
 
