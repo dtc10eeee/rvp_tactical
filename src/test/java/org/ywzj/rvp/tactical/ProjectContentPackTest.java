@@ -121,7 +121,7 @@ class ProjectContentPackTest {
     void c4WeaponValues() throws IOException {
         JsonObject weapon = json("data/rvp_gadget/weapons/c4.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
-        assertExplosion(weapon, 6);
+        assertExplosion(weapon, 10);
         assertEquals(0.6D, json("data/rvp_gadget/equipment/c4.json").getAsJsonObject("throw")
                 .get("speed_blocks_per_tick").getAsDouble(), "C4 降速投掷");
         assertEquals(0.6D, weapon.getAsJsonObject("projectile_data").get("velocity").getAsDouble());
@@ -144,7 +144,7 @@ class ProjectContentPackTest {
     void atMineWeaponValues() throws IOException {
         JsonObject weapon = json("data/rvp_gadget/weapons/at_mine.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
-        assertExplosion(weapon, 18);
+        assertExplosion(weapon, 15);
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
         // 压炸由 RVP 的 AABB 接近触发（proximity_trigger + trigger_radius），OBB 仅用于被弹药命中
