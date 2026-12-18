@@ -273,8 +273,13 @@ public class PlacedDeviceEntity extends Entity {
     /* ==================== 哨戒机枪 ==================== */
 
     private void tickSentry(EquipmentComponent.SentryGun sentry) {
-        if (sentryTarget == null || !isSentryTargetValid(sentryTarget, sentry) || tickCount % 4 == 0) {
-            sentryTarget = findSentryTarget(sentry);
+        boolean scanTick = tickCount % 4 == 0;
+        boolean fireTick = tickCount % Math.max(1, sentry.fireIntervalTicks()) == 0;
+        // 无目标时也必须按 4 刻节流，避免空置哨戒机枪每刻扫描范围内全部实体。
+        if (scanTick || (fireTick && sentryTarget != null)) {
+            if (sentryTarget == null || !isSentryTargetValid(sentryTarget, sentry)) {
+                sentryTarget = findSentryTarget(sentry);
+            }
         }
         if (sentryTarget == null) {
             return;
@@ -284,7 +289,7 @@ public class PlacedDeviceEntity extends Entity {
         Vec3 dir = targetPos.subtract(eye);
         setYRot((float) (Mth.atan2(dir.z, dir.x) * 180.0D / Math.PI) - 90.0F);
         setXRot(Mth.clamp((float) (-Math.toDegrees(Mth.atan2(dir.y, dir.horizontalDistance()))), -90.0F, 90.0F));
-        if (tickCount % Math.max(1, sentry.fireIntervalTicks()) != 0) {
+        if (!fireTick) {
             return;
         }
         if (!(level() instanceof ServerLevel serverLevel)) {

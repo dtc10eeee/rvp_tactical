@@ -287,4 +287,12 @@ public final class LauncherClientEvents {
         contactScanTime = Long.MIN_VALUE;
         contactScanRange = -1.0D;
     }
+
+    @SubscribeEvent
+    public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        // 新世界/新服务器重新开始，避免沿用上一会话的候选实体引用。
+        contactCandidates = List.of();
+        contactScanTime = Long.MIN_VALUE;
+        contactScanRange = -1.0D;
+    }
 }

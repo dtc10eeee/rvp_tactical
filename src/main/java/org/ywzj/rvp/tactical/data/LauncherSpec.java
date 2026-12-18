@@ -24,7 +24,8 @@ public record LauncherSpec(
         Vec3 muzzleOffset,
         Backblast backblast,
         AnimationSpec animations,
-        UiSpec ui) {
+        UiSpec ui,
+        boolean requireScope) {
 
     /** 标枪：MCHR javelin.png 窗口裁片居中放大 + javelin2.png 状态小图标。 */
     public static final String LAYOUT_CLU = "clu";
@@ -137,6 +138,13 @@ public record LauncherSpec(
     public double eventTime(String key, double fallback) {
         Double value = animations == null ? null : animations.events().get(key);
         return value == null ? fallback : value;
+    }
+
+    /** 服务端按开镜就绪事件换算的最低瞄准刻数；未配置事件时回退准备刻数。 */
+    public int scopeReadyTicks() {
+        double seconds = eventTime("scope_ready", prepareTicks / 20.0D);
+        int ticks = (int) Math.ceil(seconds * 20.0D - 1.0E-6D);
+        return Math.max(1, Math.max(prepareTicks, ticks));
     }
 
     /** 水平距离是否满足当前射击模式的最小射程（0 表示无限制）；MCHR FGM-148 平射模式 40 格规则。 */

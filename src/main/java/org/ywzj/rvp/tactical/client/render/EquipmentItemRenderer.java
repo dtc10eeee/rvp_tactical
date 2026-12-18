@@ -1,6 +1,7 @@
 package org.ywzj.rvp.tactical.client.render;
 
 import com.github.mcmodderanchor.simplebedrockmodel.v1.client.model.SlotModel;
+import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.BakedModelInstance;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -86,10 +87,10 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
                 }
             }
             // 掉落物和第三人称与主视角读取同一装填状态，空筒不能再露出弹头。
-            var instance = model.createBakedInstance();
+            var instance = bakedInstanceFor(stack, model);
             int missile = instance.getIndex("missile");
-            if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
-                instance.getBone(missile).visible = false;
+            if (missile >= 0) {
+                instance.getBone(missile).visible = org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack);
             }
             EquipmentModelRenderer.render(model, instance, poseStack, buffer, display.texture(), packedLight);
         } finally {
@@ -110,10 +111,10 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
         poseStack.pushPose();
         try {
             poseStack.translate(0.5D, 0.5D, 0.5D);
-            var instance = model.createBakedInstance();
+            var instance = bakedInstanceFor(stack, model);
             int missile = instance.getIndex("missile");
-            if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
-                instance.getBone(missile).visible = false;
+            if (missile >= 0) {
+                instance.getBone(missile).visible = org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack);
             }
             EquipmentDisplay.Transform transform = display.transforms().get(contextKey(context));
             float scale = transform != null && transform.scale() != null ? (float) transform.scale().x() : 1.0F;
@@ -148,6 +149,16 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
         } finally {
             poseStack.popPose();
         }
+    }
+
+    /** 静态展示复用按定义缓存的无姿态实例，避免手持/掉落物每帧重建整棵骨骼状态。 */
+    private static BakedModelInstance bakedInstanceFor(ItemStack stack, VehicleBedrockModel model) {
+        ResourceLocation defId = org.ywzj.rvp.tactical.item.EquipmentStackData.readDefinitionId(stack).orElse(null);
+        BakedModelInstance cached = defId == null ? null : EquipmentClientDisplays.bakedInstance(defId);
+        if (cached != null && model.getBakedModel() != null && cached.baseModel() == model.getBakedModel()) {
+            return cached;
+        }
+        return model.createBakedInstance();
     }
 
     private static void renderIcon(ResourceLocation icon, ItemDisplayContext context, PoseStack poseStack,

@@ -18,9 +18,9 @@ import net.minecraft.resources.ResourceLocation;
 public final class EquipmentCodec {
 
     private static final Set<String> NATIVE_KEYS =
-            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon", "structure_model", "launcher");
+            Set.of("schema_version", "kind", "cooldown_ticks", "throw", "rvp_weapon", "structure_model", "launcher", "hidden");
     private static final Set<String> MANAGED_KEYS =
-            Set.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components", "throw", "structure_model");
+            Set.of("schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components", "throw", "structure_model", "hidden");
     private static final Set<String> THROW_KEYS = Set.of("speed_blocks_per_tick", "inherit_motion");
     private static final Set<String> PULSE_KEYS = Set.of("type", "id", "period_ticks", "on_ticks");
     private static final Set<String> RECOVER_KEYS = Set.of("type", "id", "access");
@@ -70,6 +70,8 @@ public final class EquipmentCodec {
                 : null;
         requireThrowMatchesKind(origin, basePath, kind, throwSpec);
         ResourceLocation weapon = JsonAccess.requireId(origin, basePath, obj, "rvp_weapon");
+        boolean hidden = obj.has("hidden")
+                && JsonAccess.requireBoolean(origin, basePath, obj, "hidden");
         ResourceLocation structureModel = obj.has("structure_model")
                 ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
                 : null;
@@ -89,7 +91,7 @@ public final class EquipmentCodec {
         } else if (launcher != null) {
             JsonAccess.fail(origin, JsonAccess.child(basePath, "launcher"), "非发射器禁止携带 launcher");
         }
-        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of(), structureModel, launcher);
+        return new EquipmentDefinition(id, kind, cooldown, throwSpec, weapon, null, List.of(), structureModel, launcher, hidden);
     }
 
     private static EquipmentDefinition decodeManaged(String origin, ResourceLocation id, String basePath, JsonObject obj) {
@@ -162,7 +164,10 @@ public final class EquipmentCodec {
         ResourceLocation structureModel = obj.has("structure_model")
                 ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
                 : null;
-        return new EquipmentDefinition(id, kind, cooldown, throwSpec, null, lifetime, components, structureModel);
+        boolean hidden = obj.has("hidden")
+                && JsonAccess.requireBoolean(origin, basePath, obj, "hidden");
+        return new EquipmentDefinition(id, kind, cooldown, throwSpec, null, lifetime, components, structureModel,
+                null, hidden);
     }
 
     private static EquipmentKind requireKind(String origin, String basePath, JsonObject obj) {
@@ -341,6 +346,9 @@ public final class EquipmentCodec {
         obj.addProperty("schema_version", EquipmentDefinition.SCHEMA_VERSION);
         obj.addProperty("kind", definition.kind().jsonName());
         obj.addProperty("cooldown_ticks", definition.cooldownTicks());
+        if (definition.hidden()) {
+            obj.addProperty("hidden", true);
+        }
         if (definition.throwSpec() != null) {
             obj.add("throw", encodeThrow(definition.throwSpec()));
         }

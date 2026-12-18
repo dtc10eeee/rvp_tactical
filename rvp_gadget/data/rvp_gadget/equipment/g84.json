@@ -66,6 +66,7 @@
         "layout": "optic",
         "day": "rvp_gadget:textures/gui/launcher/pzf3_optic.png"
       }
-    }
+    },
+    "require_scope": true
   }
 }

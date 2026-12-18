@@ -55,12 +55,24 @@ public final class DeployedAmmoHitHandler {
 
     private DeployedAmmoHitHandler() {}
 
+    /** 停服/退图时清空保存的弹体位置样本（含旧世界 ServerLevel 引用）。 */
+    public static void clearRuntimeState() {
+        projectileSamples.clear();
+    }
+
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        List<DeliveryLedger.DeliveryLink> links = EquipmentService.INSTANCE.deliveryLedger().allLinks();
+        DeliveryLedger ledger = EquipmentService.INSTANCE.deliveryLedger();
+        if (ledger.isEmpty()) {
+            if (!projectileSamples.isEmpty()) {
+                projectileSamples.clear();
+            }
+            return;
+        }
+        List<DeliveryLedger.DeliveryLink> links = ledger.allLinks();
         if (links.isEmpty()) {
             if (!projectileSamples.isEmpty()) {
                 projectileSamples.clear();

@@ -173,6 +173,7 @@ class ProjectContentPackTest {
                     new ResourceLocation("rvp_gadget:" + name), read("data/rvp_gadget/equipment/" + name + ".json"));
             assertEquals(EquipmentKind.DEVICE, definition.kind());
             assertFalse(definition.isNative(), "自管设备不能作为 RVP 弹药实体");
+            assertTrue(definition.hidden(), "暂缺专属模型的设备应先从创造栏隐藏");
             assertTrue(definition.lifetimeTicks() != null);
             assertTrue(definition.components().stream().anyMatch(
                     org.ywzj.rvp.tactical.data.EquipmentComponent::isBehavior));
@@ -185,6 +186,7 @@ class ProjectContentPackTest {
         var direct = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("medkit_direct.json",
                 new ResourceLocation("rvp_gadget:medkit_direct"), read("data/rvp_gadget/equipment/medkit_direct.json"));
         assertEquals(EquipmentKind.CONSUMABLE, direct.kind());
+        assertTrue(direct.hidden(), "暂缺专属模型的设备应先从创造栏隐藏");
         assertNull(direct.lifetimeTicks());
         assertEquals(1, direct.components().size());
         var medical = (org.ywzj.rvp.tactical.data.EquipmentComponent.Medical) direct.components().get(0);

@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "kind": "consumable",
+  "hidden": true,
   "cooldown_ticks": 20,
   "components": [
     {

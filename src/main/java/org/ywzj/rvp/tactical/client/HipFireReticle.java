@@ -33,7 +33,8 @@ final class HipFireReticle {
     static boolean available(LocalPlayer p) {
         var spec = LauncherClientState.currentSpec();
         return p != null && !p.isSpectator() && !LauncherClientState.mounted(p) && p.isAlive() && spec != null
-                && !spec.lockRequired() && EquipmentStackData.readDefinitionId(p.getMainHandItem())
+                && !spec.lockRequired() && !spec.requireScope()
+                && EquipmentStackData.readDefinitionId(p.getMainHandItem())
                         .filter(LauncherClientState.currentDefId()::equals).isPresent();
     }
 
@@ -44,7 +45,7 @@ final class HipFireReticle {
     }
 
     static void tick(LocalPlayer p, LauncherSpec spec) {
-        if (spec == null || spec.lockRequired()) {
+        if (spec == null || spec.lockRequired() || spec.requireScope()) {
             previous = current = 0;
             return;
         }

@@ -550,6 +550,13 @@ class LauncherPresentationTest {
 
     @Test
     void newLauncherPayloadsAndHandheldView() throws Exception {
+        var g84Launcher = EquipmentCodec.decodeLauncher("g84",
+                read("data/rvp_gadget/equipment/g84.json").getAsJsonObject("launcher").toString());
+        assertTrue(g84Launcher.requireScope(), "G84 必须开镜才能发射");
+        assertEquals(7, g84Launcher.scopeReadyTicks());
+        var srawLauncher = EquipmentCodec.decodeLauncher("sraw",
+                read("data/rvp_gadget/equipment/sraw.json").getAsJsonObject("launcher").toString());
+        assertFalse(srawLauncher.requireScope());
         var sraw = read("data/rvp_gadget/weapons/sraw_round.json");
         assertEquals("SACLOS", sraw.getAsJsonObject("guidance_data").get("guidance_type").getAsString());
         assertEquals(3, sraw.getAsJsonObject("projectile_data").get("max_speed").getAsDouble());

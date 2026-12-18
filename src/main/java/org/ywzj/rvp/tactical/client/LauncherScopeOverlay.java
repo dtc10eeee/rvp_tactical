@@ -15,7 +15,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.network.chat.Component;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -142,7 +142,7 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             }
             // 只保留游戏中已有的不可用提示，不把普通提示冒充设备故障灯。
             if (!view.canFire()) {
-                Component warning = Component.translatable("hud.rvp_gadget.too_close");
+                String warning = I18n.get("hud.rvp_gadget.too_close");
                 pose.pushPose();
                 pose.scale(2, 2, 1);
                 graphics.drawCenteredString(font, warning, 0, h / 2 + 6, TEXT_WARN);
@@ -407,7 +407,7 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             int alpha = Mth.clamp(Math.round(pulse * 255.0F), 0, 255);
             int color = (seeker.color() & 0x00FFFFFF) | (alpha << 24);
             drawRing(graphics, centerX, centerY, radius * displayScale, (float) seeker.thickness(), color);
-            Component acquiring = Component.translatable("hud.rvp_gadget.acquiring");
+            String acquiring = I18n.get("hud.rvp_gadget.acquiring");
             graphics.drawString(font, acquiring, centerX - font.width(acquiring) / 2, centerY + Math.round(18 * displayScale), 0xFFFFFFFF, true);
         }
     }
@@ -427,42 +427,42 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
     private static void drawStatusHud(GuiGraphics graphics, Font font, LocalPlayer player, LauncherSpec spec,
                                       LockView view, int width, int height) {
         String weaponName = player.getMainHandItem().getHoverName().getString();
-        String modeName = view.mode() == null ? "" : Component.translatable(view.mode().nameKey()).getString();
+        String modeName = view.mode() == null ? "" : I18n.get(view.mode().nameKey());
         String zoom = String.format(Locale.ROOT, "x%.1f", spec.zoomLevels().get(LauncherClientState.zoomIndex()));
         String header = modeName.isEmpty() ? weaponName + "  |  " + zoom : weaponName + "  |  " + modeName + "  |  " + zoom;
         if (LauncherClientState.thermalOn()) {
-            header += "  |  " + Component.translatable("hud.rvp_gadget.hint_thermal").getString();
+            header += "  |  " + I18n.get("hud.rvp_gadget.hint_thermal");
         }
 
         String status;
         int statusColor;
         if (LauncherClientState.reloading()) {
             int pct = (int) Math.round(LauncherClientState.reloadProgress() * 100.0D);
-            status = Component.translatable("hud.rvp_gadget.reloading").getString() + " " + pct + "%";
+            status = I18n.get("hud.rvp_gadget.reloading") + " " + pct + "%";
             statusColor = TEXT_WARN;
         } else if (view.mode() != null && view.mode().laserDesignator()) {
-            status = Component.translatable("hud.rvp_gadget.designating").getString();
+            status = I18n.get("hud.rvp_gadget.designating");
             statusColor = TEXT_ACCENT;
         } else if (!view.loaded()) {
-            status = Component.translatable("hud.rvp_gadget.empty").getString();
+            status = I18n.get("hud.rvp_gadget.empty");
             statusColor = TEXT_WARN;
         } else if (spec.lockRequired()) {
             if (view.tracking() && view.locked()) {
-                status = Component.translatable("hud.rvp_gadget.locked").getString();
+                status = I18n.get("hud.rvp_gadget.locked");
                 statusColor = TEXT_ALERT;
             } else if (view.tracking()) {
-                status = Component.translatable("hud.rvp_gadget.tracking").getString();
+                status = I18n.get("hud.rvp_gadget.tracking");
                 statusColor = TEXT_ACCENT;
             } else {
-                status = Component.translatable("hud.rvp_gadget.searching").getString();
+                status = I18n.get("hud.rvp_gadget.searching");
                 statusColor = TEXT_DIM;
             }
         } else {
-            status = Component.translatable("hud.rvp_gadget.ready").getString();
+            status = I18n.get("hud.rvp_gadget.ready");
             statusColor = TEXT_ACCENT;
         }
         if (view.tracking() && !view.canFire()) {
-            status = status + "  |  " + Component.translatable("hud.rvp_gadget.too_close").getString();
+            status = status + "  |  " + I18n.get("hud.rvp_gadget.too_close");
             statusColor = TEXT_ALERT;
         }
         // 以视口统一换算边距、字号和键位提示，长名称与状态各自保留间隔。
@@ -498,7 +498,7 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             builder.append("   ");
         }
         builder.append('[').append(key.getTranslatedKeyMessage().getString()).append("] ")
-                .append(Component.translatable(labelKey).getString());
+                .append(I18n.get(labelKey));
     }
 
     private static LockView lockView(LocalPlayer player, LauncherSpec spec, float partial) {

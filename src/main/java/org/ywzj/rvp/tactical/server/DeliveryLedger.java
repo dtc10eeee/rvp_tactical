@@ -62,6 +62,10 @@ public final class DeliveryLedger {
         return List.copyOf(result);
     }
 
+    public synchronized boolean isEmpty() {
+        return byOwner.isEmpty();
+    }
+
     public synchronized boolean unlink(UUID owner, UUID entityId) {
         List<DeliveryLink> links = byOwner.get(owner);
         if (links == null) {

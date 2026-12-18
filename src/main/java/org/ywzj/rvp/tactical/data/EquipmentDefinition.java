@@ -20,7 +20,8 @@ public record EquipmentDefinition(
         @Nullable Integer lifetimeTicks,
         List<EquipmentComponent> components,
         @Nullable ResourceLocation structureModel,
-        @Nullable LauncherSpec launcher) {
+        @Nullable LauncherSpec launcher,
+        boolean hidden) {
 
     public static final int SCHEMA_VERSION = 1;
 
@@ -68,12 +69,20 @@ public record EquipmentDefinition(
         }
     }
 
-    /** 旧构造兼容：不带 launcher。 */
+    /** 旧构造兼容：不带 launcher，默认不在创造栏隐藏。 */
     public EquipmentDefinition(ResourceLocation id, EquipmentKind kind, int cooldownTicks,
                                @Nullable ThrowSpec throwSpec, @Nullable ResourceLocation rvpWeapon,
                                @Nullable Integer lifetimeTicks, List<EquipmentComponent> components,
                                @Nullable ResourceLocation structureModel) {
-        this(id, kind, cooldownTicks, throwSpec, rvpWeapon, lifetimeTicks, components, structureModel, null);
+        this(id, kind, cooldownTicks, throwSpec, rvpWeapon, lifetimeTicks, components, structureModel, null, false);
+    }
+
+    /** 旧构造兼容：不带 hidden 字段。 */
+    public EquipmentDefinition(ResourceLocation id, EquipmentKind kind, int cooldownTicks,
+                               @Nullable ThrowSpec throwSpec, @Nullable ResourceLocation rvpWeapon,
+                               @Nullable Integer lifetimeTicks, List<EquipmentComponent> components,
+                               @Nullable ResourceLocation structureModel, @Nullable LauncherSpec launcher) {
+        this(id, kind, cooldownTicks, throwSpec, rvpWeapon, lifetimeTicks, components, structureModel, launcher, false);
     }
 
     public boolean isNative() {

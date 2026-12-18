@@ -3,6 +3,7 @@ package org.ywzj.rvp.tactical.server;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.particles.ParticleTypes;
@@ -44,12 +45,26 @@ public final class LauncherService {
     public static final LauncherService INSTANCE = new LauncherService();
     private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
 
-    private record ReloadState(InteractionHand hand, ResourceLocation definitionId, long completeTick, int totalTicks) {}
+    /** 装填按“玩家 + 物品槽位”隔离，槽位里记录开填时的武器实例 UUID，防止切到同型发射器后错填到另一把。 */
+    private record ReloadKey(UUID player, int slot) {}
 
-    private record HeldLauncher(InteractionHand hand, ItemStack stack, EquipmentDefinition definition, LauncherSpec spec) {}
+    private record ReloadState(int slot, @Nullable UUID stackId, ResourceLocation definitionId,
+                               long completeTick, int totalTicks) {}
 
-    private final Map<UUID, ReloadState> reloads = new HashMap<>();
+    /** 装填目标校验：同一槽位且武器实例一致（预览栈首次使用时已分配实例 UUID）。 */
+    private static boolean sameReloadStack(ReloadState reload, HeldLauncher held) {
+        return reload.slot() == held.slot() && Objects.equals(reload.stackId(), held.stackId());
+    }
+
+    private record HeldLauncher(InteractionHand hand, int slot, ItemStack stack, @Nullable UUID stackId,
+                                EquipmentDefinition definition, LauncherSpec spec) {}
+
+    private record CooldownKey(UUID player, UUID weaponId) {}
+
+    private final Map<ReloadKey, ReloadState> reloads = new HashMap<>();
     private final Map<UUID, LauncherSeeker.LockState> lockStates = new HashMap<>();
+    /** 发射冷却按武器实例 UUID 记录，同一定义的多把发射器互不共享射速冷却。 */
+    private final Map<CooldownKey, Long> fireCooldowns = new HashMap<>();
 
     /** 只跟踪手持免锁定发射器的玩家。服务端玩家水平速度不可靠，使用相邻游戏刻的真实坐标。 */
     private record Motion(Vec3 position, double speed) {}
@@ -88,7 +103,7 @@ public final class LauncherService {
         }
         LauncherSpec spec = held.spec();
         long gameTime = player.serverLevel().getGameTime();
-        if (reloads.containsKey(player.getUUID())) {
+        if (isReloadingStack(player.getUUID(), held)) {
             message(player, "message.rvp_gadget.launcher_reloading");
             return;
         }
@@ -96,10 +111,14 @@ public final class LauncherService {
             message(player, "message.rvp_gadget.launcher_not_loaded");
             return;
         }
-        if (hip ? spec.lockRequired() : player.getTicksUsingItem() < spec.prepareTicks()) {
+        if (hip) {
+            if (spec.lockRequired() || spec.requireScope()) return;
+        } else if (player.getTicksUsingItem() < (spec.requireScope() ? spec.scopeReadyTicks() : spec.prepareTicks())) {
             return;
         }
-        if (!EquipmentService.INSTANCE.cooldowns().ready(player.getUUID(), held.definition().id(), gameTime)) {
+        CooldownKey cooldownKey = new CooldownKey(player.getUUID(), held.stackId());
+        long readyAt = fireCooldowns.getOrDefault(cooldownKey, Long.MIN_VALUE);
+        if (gameTime < readyAt) {
             return;
         }
         LauncherSpec.FireMode mode = spec.mode(LauncherStackData.getMode(stack, spec));
@@ -168,10 +187,10 @@ public final class LauncherService {
         }
         LauncherStackData.setLoaded(stack, false);
         int cooldown = Math.max(1, spec.fireIntervalTicks());
-        EquipmentService.INSTANCE.cooldowns().mark(player.getUUID(), held.definition().id(), gameTime, cooldown);
+        fireCooldowns.put(cooldownKey, gameTime + cooldown);
         lockStates.remove(player.getUUID());
-        broadcastState(player, new S2CLauncherState(hip ? S2CLauncherState.Kind.HIP_FIRE : S2CLauncherState.Kind.FIRE, player.getId(),
-                held.definition().id(), false, mode.id(), 0));
+        broadcastState(player, new S2CLauncherState(hip ? S2CLauncherState.Kind.HIP_FIRE : S2CLauncherState.Kind.FIRE,
+                player.getId(), held.slot(), held.definition().id(), false, mode.id(), 0));
         String kind = soundKind(held.definition().id());
         ServerLevel level = player.serverLevel();
         playSound(player, kind, "fire_1p", 1.0F, 1.0F);
@@ -181,12 +200,12 @@ public final class LauncherService {
     }
 
     private void handleReload(ServerPlayer player) {
-        if (reloads.containsKey(player.getUUID())) {
-            message(player, "message.rvp_gadget.launcher_reloading");
-            return;
-        }
         HeldLauncher held = findHeldLauncher(player);
         if (held == null) {
+            return;
+        }
+        if (isReloadingStack(player.getUUID(), held)) {
+            message(player, "message.rvp_gadget.launcher_reloading");
             return;
         }
         LauncherSpec spec = held.spec();
@@ -200,14 +219,15 @@ public final class LauncherService {
         }
         long now = player.serverLevel().getGameTime();
         int ticks = Math.max(1, spec.reloadTicks());
-        reloads.put(player.getUUID(), new ReloadState(held.hand(), held.definition().id(), now + ticks, ticks));
+        reloads.put(new ReloadKey(player.getUUID(), held.slot()),
+                new ReloadState(held.slot(), held.stackId(), held.definition().id(), now + ticks, ticks));
         lockStates.remove(player.getUUID());
         if (player.isUsingItem() && player.getUsedItemHand() == held.hand()) {
             player.stopUsingItem();
         }
         String mode = LauncherStackData.getMode(held.stack(), spec);
         broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_START, player.getId(),
-                held.definition().id(), false, mode, ticks));
+                held.slot(), held.definition().id(), false, mode, ticks));
         // 有延迟音效的动画由持有人在指定帧播放。其余维持原有的即时通知。
         if (spec.eventTime("reload_sound", 0.0) <= 0.0) {
             playSound(player, soundKind(held.definition().id()), "reload", 1.0F, 1.0F);
@@ -228,7 +248,7 @@ public final class LauncherService {
         LauncherStackData.setMode(held.stack(), next.id());
         lockStates.remove(player.getUUID());
         broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.MODE_CHANGED, player.getId(),
-                held.definition().id(), LauncherStackData.isLoaded(held.stack()), next.id(), 0));
+                held.slot(), held.definition().id(), LauncherStackData.isLoaded(held.stack()), next.id(), 0));
         player.displayClientMessage(Component.translatable("message.rvp_gadget.launcher_mode_switched",
                 Component.translatable(next.nameKey()).withStyle(ChatFormatting.GREEN)), true);
     }
@@ -250,7 +270,7 @@ public final class LauncherService {
             updateDesignation(player);
             tickLock(player);
         }
-        if (reloads.isEmpty()) {
+        if (!lockStates.isEmpty()) {
             lockStates.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
         }
     }
@@ -274,17 +294,33 @@ public final class LauncherService {
         motions.clear();
     }
 
+    /** 停服/退图时清空全部发射器服务端运行态（含装填、锁定、测速与射击冷却缓存）。 */
+    void clearAll() {
+        reloads.clear();
+        lockStates.clear();
+        motions.clear();
+        fireCooldowns.clear();
+    }
+
     void clearMotion(UUID id) {
+        lockStates.remove(id);
         motions.remove(id);
+        fireCooldowns.keySet().removeIf(key -> key.player().equals(id));
+    }
+
+    private boolean isReloadingStack(UUID playerId, HeldLauncher held) {
+        ReloadState reload = reloads.get(new ReloadKey(playerId, held.slot()));
+        return reload != null && sameReloadStack(reload, held);
     }
 
     private void tickReloads(MinecraftServer server) {
         long now = server.overworld().getGameTime();
-        Iterator<Map.Entry<UUID, ReloadState>> iterator = reloads.entrySet().iterator();
+        Iterator<Map.Entry<ReloadKey, ReloadState>> iterator = reloads.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<UUID, ReloadState> entry = iterator.next();
+            Map.Entry<ReloadKey, ReloadState> entry = iterator.next();
+            ReloadKey key = entry.getKey();
             ReloadState reload = entry.getValue();
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            ServerPlayer player = server.getPlayerList().getPlayer(key.player());
             // 装填开始时已扣弹。上车当刻终止，先移除记录，防止重复退款或下车后自动完成。
             if (player != null && player.isPassenger()) {
                 iterator.remove();
@@ -296,27 +332,33 @@ public final class LauncherService {
             if (player == null) {
                 continue;
             }
-            ItemStack stack = player.getItemInHand(reload.hand());
+            ItemStack stack = player.getInventory().getItem(reload.slot());
             EquipmentStackData data = EquipmentStackData.read(stack).orElse(null);
             LauncherSpec spec = LauncherSpecs.get(reload.definitionId()).orElse(null);
-            if (spec == null || data == null || !reload.definitionId().equals(data.definition())
-                    || !(stack.getItem() instanceof EquipmentItem)) {
+            boolean sameStack = data != null && reload.definitionId().equals(data.definition())
+                    && Objects.equals(reload.stackId(), data.instance())
+                    && stack.getItem() instanceof EquipmentItem;
+            if (spec == null || !sameStack) {
                 refundAmmo(player, spec);
                 continue;
             }
             LauncherStackData.setLoaded(stack, true);
             broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_DONE, player.getId(),
-                    reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0));
+                    reload.slot(), reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0));
             message(player, "message.rvp_gadget.launcher_reloaded");
+        }
+        if (!fireCooldowns.isEmpty()) {
+            long gameTime = now;
+            fireCooldowns.entrySet().removeIf(entry -> entry.getValue() <= gameTime);
         }
     }
 
     /** 保持右键使用即发布信号，发射后空筒也继续更新，换物品、换模式或装填即停止。 */
     private void updateDesignation(ServerPlayer player) {
-        if (player.isAlive() && !player.isPassenger() && !player.isSpectator()
-                && player.isUsingItem() && !reloads.containsKey(player.getUUID())) {
+        if (player.isAlive() && !player.isPassenger() && !player.isSpectator() && player.isUsingItem()) {
             HeldLauncher held = resolveHeld(player, player.getUsedItemHand(), player.getUseItem());
-            if (held != null && player.getTicksUsingItem() >= held.spec().prepareTicks()) {
+            if (held != null && !isReloadingStack(player.getUUID(), held)
+                    && player.getTicksUsingItem() >= held.spec().prepareTicks()) {
                 var spec = held.spec();
                 var mode = spec.mode(LauncherStackData.getMode(held.stack(), spec));
                 if (mode != null && (mode.laserDesignator() || mode.commandGuidance())) {
@@ -329,17 +371,14 @@ public final class LauncherService {
     }
 
     private void tickLock(ServerPlayer player) {
-        if (reloads.containsKey(player.getUUID())) {
-            lockStates.remove(player.getUUID());
-            return;
-        }
         if (!player.isUsingItem()) {
             lockStates.remove(player.getUUID());
             return;
         }
         ItemStack stack = player.getItemInHand(player.getUsedItemHand());
         HeldLauncher held = resolveHeld(player, player.getUsedItemHand(), stack);
-        if (held == null || !held.spec().lockRequired() || !LauncherStackData.isLoaded(stack)) {
+        if (held == null || isReloadingStack(player.getUUID(), held) || !held.spec().lockRequired()
+                || !LauncherStackData.isLoaded(stack)) {
             lockStates.remove(player.getUUID());
             return;
         }
@@ -379,7 +418,20 @@ public final class LauncherService {
         if (definition == null || definition.kind() != EquipmentKind.LAUNCHER) {
             return null;
         }
-        return new HeldLauncher(hand, stack, definition, spec);
+        UUID stackId = ensureWeaponInstance(stack, data);
+        int slot = hand == InteractionHand.OFF_HAND ? 40 : player.getInventory().selected;
+        return new HeldLauncher(hand, slot, stack, stackId, definition, spec);
+    }
+
+    /** 发射器首次使用时把陈列预览栈转为带实例 UUID 的实物栈，让同一定义的多把武器拥有独立身份。 */
+    @Nullable
+    private static UUID ensureWeaponInstance(ItemStack stack, EquipmentStackData data) {
+        if (data.instance() != null) {
+            return data.instance();
+        }
+        EquipmentStackData real = new EquipmentStackData(data.definition(), UUID.randomUUID(), 1);
+        EquipmentStackData.write(stack, real);
+        return real.instance();
     }
 
     @Nullable

@@ -50,6 +50,12 @@ public final class EquipmentVehicleInteractHandler {
 
     private EquipmentVehicleInteractHandler() {}
 
+    /** 停服/退图时丢弃未配对交互缓存。 */
+    public static void clearRuntimeState() {
+        surfaceHints.clear();
+        pendingInteractions.clear();
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         ItemStack stack = event.getItemStack();

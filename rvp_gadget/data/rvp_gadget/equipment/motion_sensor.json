@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "kind": "device",
+  "hidden": true,
   "cooldown_ticks": 20,
   "lifetime_ticks": 12000,
   "components": [

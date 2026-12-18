@@ -22,15 +22,18 @@ public final class S2CLauncherState {
 
     private final Kind kind;
     private final int holderEntityId;
+    /** 操作目标所在的玩家物品槽位（主手 hotbar 选中槽或 40 副手）；客户端只更新该槽位上的发射器状态。 */
+    private final int slot;
     private final ResourceLocation definitionId;
     private final boolean loaded;
     private final String mode;
     private final int reloadTicks;
 
-    public S2CLauncherState(Kind kind, int holderEntityId, ResourceLocation definitionId,
+    public S2CLauncherState(Kind kind, int holderEntityId, int slot, ResourceLocation definitionId,
                             boolean loaded, String mode, int reloadTicks) {
         this.kind = kind;
         this.holderEntityId = holderEntityId;
+        this.slot = slot;
         this.definitionId = definitionId;
         this.loaded = loaded;
         this.mode = mode;
@@ -43,6 +46,10 @@ public final class S2CLauncherState {
 
     public int holderEntityId() {
         return holderEntityId;
+    }
+
+    public int slot() {
+        return slot;
     }
 
     public ResourceLocation definitionId() {
@@ -64,6 +71,7 @@ public final class S2CLauncherState {
     public void encode(FriendlyByteBuf buf) {
         buf.writeEnum(kind);
         buf.writeVarInt(holderEntityId);
+        buf.writeVarInt(slot);
         buf.writeResourceLocation(definitionId);
         buf.writeBoolean(loaded);
         buf.writeUtf(mode == null ? "" : mode);
@@ -71,8 +79,8 @@ public final class S2CLauncherState {
     }
 
     public static S2CLauncherState decode(FriendlyByteBuf buf) {
-        return new S2CLauncherState(buf.readEnum(Kind.class), buf.readVarInt(), buf.readResourceLocation(),
-                buf.readBoolean(), buf.readUtf(), buf.readVarInt());
+        return new S2CLauncherState(buf.readEnum(Kind.class), buf.readVarInt(), buf.readVarInt(),
+                buf.readResourceLocation(), buf.readBoolean(), buf.readUtf(), buf.readVarInt());
     }
 
     public void handle(Supplier<NetworkEvent.Context> contextSupplier) {

@@ -93,6 +93,17 @@ public final class EquipmentService {
 
     private EquipmentService() {}
 
+    /** 玩家登出时清除其使用冷却条目。 */
+    public void clearPlayer(UUID player) {
+        cooldown.removePlayer(player);
+    }
+
+    /** 停服/退图时清空冷却与投放关联账本，避免整合服跨世界残留。 */
+    public void clearRuntimeState() {
+        cooldown.clear();
+        ledger.clear();
+    }
+
     public DeliveryLedger deliveryLedger() {
         return ledger;
     }

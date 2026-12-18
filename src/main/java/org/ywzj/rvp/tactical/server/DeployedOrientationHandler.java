@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -62,7 +63,29 @@ public final class DeployedOrientationHandler {
 
     private record HostHit(AbstractVehicle vehicle, Vec3 worldNormal) {}
 
+    /** 最近一次见到弹体所在的方块坐标：区块未加载时据此保留关联，区块已加载仍消失则清理账本。 */
+    private static final Map<UUID, BlockPos> lastPositions = new HashMap<>();
+
     private DeployedOrientationHandler() {}
+
+    /** 停服/退图时清空全部静态运行态（含旧世界实体 UUID 与位置缓存）。 */
+    public static void clearRuntimeState() {
+        lastFlyingPos.clear();
+        handled.clear();
+        expectedSurfaceNormals.clear();
+        pendingHosts.clear();
+        hostBindings.clear();
+        lastPositions.clear();
+    }
+
+    private static void clearLinkTracking(UUID id) {
+        lastFlyingPos.remove(id);
+        handled.remove(id);
+        expectedSurfaceNormals.remove(id);
+        pendingHosts.remove(id);
+        hostBindings.remove(id);
+        lastPositions.remove(id);
+    }
 
     /** 放置到方块面时登记表面朝外法线。 */
     public static void expectSurfaceNormal(UUID entityId, Vec3 outwardNormal) {
@@ -79,16 +102,15 @@ public final class DeployedOrientationHandler {
         if (event.phase != TickEvent.Phase.END) {
             return;
         }
-        List<DeliveryLedger.DeliveryLink> links = EquipmentService.INSTANCE.deliveryLedger().allLinks();
+        DeliveryLedger ledger = EquipmentService.INSTANCE.deliveryLedger();
+        if (ledger.isEmpty()) {
+            clearRuntimeState();
+            EquipmentAttachments.retain(Set.of());
+            return;
+        }
+        List<DeliveryLedger.DeliveryLink> links = ledger.allLinks();
         if (links.isEmpty()) {
-            if (!lastFlyingPos.isEmpty() || !handled.isEmpty() || !expectedSurfaceNormals.isEmpty()
-                    || !pendingHosts.isEmpty() || !hostBindings.isEmpty()) {
-                lastFlyingPos.clear();
-                handled.clear();
-                expectedSurfaceNormals.clear();
-                pendingHosts.clear();
-                hostBindings.clear();
-            }
+            clearRuntimeState();
             EquipmentAttachments.retain(Set.of());
             return;
         }
@@ -98,13 +120,23 @@ public final class DeployedOrientationHandler {
         for (DeliveryLedger.DeliveryLink link : links) {
             ServerLevel level = levelOf(server, link);
             if (level == null) {
+                ledger.unlink(link.owner(), link.entityId());
+                clearLinkTracking(link.entityId());
                 continue;
             }
             Entity entity = level.getEntity(link.entityId());
             if (!(entity instanceof RVP_BombEntity bomb) || !bomb.isAlive()) {
+                UUID staleId = link.entityId();
+                BlockPos lastPos = lastPositions.get(staleId);
+                // 区块未加载时实体查询为空属于正常卸载，保留关联；区块已加载仍消失说明已引爆/移除，回收账本。
+                if (entity != null || lastPos == null || level.hasChunkAt(lastPos)) {
+                    ledger.unlink(link.owner(), staleId);
+                    clearLinkTracking(staleId);
+                }
                 continue;
             }
             UUID id = link.entityId();
+            lastPositions.put(id, bomb.blockPosition());
             aliveLinks.add(id);
             aliveBombs.add(id);
             if (!bomb.rvp$isDeployed()) {

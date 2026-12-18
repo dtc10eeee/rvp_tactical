@@ -39,6 +39,11 @@ public final class EquipmentAttachments {
 
     private EquipmentAttachments() {}
 
+    /** 停服/退图时丢弃全部挂点登记，避免整合服跨世界残留。 */
+    public static void clear() {
+        ATTACHMENTS.clear();
+    }
+
     /** 按客户端饰品射线命中得到的 HitBone 挂点登记（根/骨挂点由 HitBone 决定）。 */
     public static void attach(RVP_BombEntity bomb, AbstractVehicle host, ResourceLocation definitionId,
                               String baseBoneName, Vec3 offsetFromBone,

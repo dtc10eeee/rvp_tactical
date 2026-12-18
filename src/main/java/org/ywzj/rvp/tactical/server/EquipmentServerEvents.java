@@ -92,6 +92,7 @@ public final class EquipmentServerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             LauncherDesignation.clear(player.getUUID());
             LauncherService.INSTANCE.clearMotion(player.getUUID());
+            EquipmentService.INSTANCE.clearPlayer(player.getUUID());
         }
     }
 
@@ -106,7 +107,12 @@ public final class EquipmentServerEvents {
     @SubscribeEvent
     public static void onStop(net.minecraftforge.event.server.ServerStoppingEvent event) {
         LauncherDesignation.clearAll();
-        LauncherService.INSTANCE.clearMotions();
+        LauncherService.INSTANCE.clearAll();
+        EquipmentService.INSTANCE.clearRuntimeState();
+        EquipmentAttachments.clear();
+        EquipmentVehicleInteractHandler.clearRuntimeState();
+        DeployedAmmoHitHandler.clearRuntimeState();
+        DeployedOrientationHandler.clearRuntimeState();
     }
 
     @SubscribeEvent

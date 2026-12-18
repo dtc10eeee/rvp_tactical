@@ -47,6 +47,9 @@ public final class LauncherClientState {
 
     private static ResourceLocation currentDefId;
     private static LauncherSpec currentSpec;
+    /** 当前客户端状态所属的格位与武器实例 UUID；同定义的不同发射器不能共用状态。 */
+    private static int currentSlot = -1;
+    private static UUID currentInstance;
     private static String mode = "";
     private static boolean loaded = true;
     private static boolean reloading;
@@ -111,6 +114,8 @@ public final class LauncherClientState {
         HipFireReticle.reset();
         currentDefId = null;
         currentSpec = null;
+        currentSlot = -1;
+        currentInstance = null;
         mode = "";
         loaded = true;
         reloading = false;
@@ -176,8 +181,16 @@ public final class LauncherClientState {
         if (heldSpec == null) {
             heldDef = null;
         }
+        int heldSlot = heldSpec == null ? -1 : player.getInventory().selected;
+        UUID heldInstance = heldSpec == null ? null
+                : EquipmentStackData.read(mainStack).map(EquipmentStackData::instance).orElse(null);
 
-        if (!Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec) {
+        boolean defChanged = !Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec;
+        boolean stackChanged = !defChanged && heldSpec != null
+                && (heldSlot != currentSlot
+                || (heldInstance != null && currentInstance != null && !heldInstance.equals(currentInstance)));
+
+        if (defChanged) {
             if (currentDefId != null && currentSpec != null && heldDef == null) {
                 holsterDefId = currentDefId;
                 holsterSpec = currentSpec;
@@ -186,6 +199,8 @@ public final class LauncherClientState {
             }
             currentDefId = heldDef;
             currentSpec = heldSpec;
+            currentSlot = heldSlot;
+            currentInstance = heldInstance;
             lockState = null;
             lockResult = LauncherSeeker.Result.NONE;
             lockedSoundPlayed = false;
@@ -203,6 +218,24 @@ public final class LauncherClientState {
                 mode = "";
                 loaded = true;
             }
+        } else if (stackChanged) {
+            // 切换到同定义的另一把发射器：重置瞬时状态并从该物品栈自己的 NBT 读取装填/模式。
+            currentSlot = heldSlot;
+            currentInstance = heldInstance;
+            lockState = null;
+            lockResult = LauncherSeeker.Result.NONE;
+            lockedSoundPlayed = false;
+            scopeActive = false;
+            thermalOn = false;
+            reloading = false;
+            resetAnimator(null);
+            mode = LauncherStackData.getMode(mainStack, heldSpec);
+            loaded = LauncherStackData.isLoaded(mainStack);
+            zoomIndex = Math.max(0, Math.min(heldSpec.defaultZoomIndex(), heldSpec.zoomLevels().size() - 1));
+            state = AnimState.EQUIP;
+            stateStartNanos = now;
+        } else {
+            currentInstance = heldInstance;
         }
 
         boolean using = player.isUsingItem() && player.getUseItem() == mainStack && currentSpec != null;
@@ -494,6 +527,10 @@ public final class LauncherClientState {
             return;
         }
         if (currentDefId == null || !Objects.equals(currentDefId, msg.definitionId())) {
+            return;
+        }
+        // 状态包只作用于发出动作的那一把发射器：切到其它槽位或另一把同型武器时忽略。
+        if (msg.slot() >= 0 && (msg.slot() != player.getInventory().selected || msg.slot() != currentSlot)) {
             return;
         }
         long now = animationNow();

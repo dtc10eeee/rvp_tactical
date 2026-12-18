@@ -75,7 +75,9 @@ public final class EquipmentRegistries {
                     .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(new ResourceLocation("rvp", "textures/tab.png")))
                     .displayItems((params, output) -> {
                         output.accept(C4_REMOTE.get());
-                        ServerEquipmentCatalog.current().definitions().keySet().stream()
+                        ServerEquipmentCatalog.current().definitions().values().stream()
+                                .filter(definition -> !definition.hidden())
+                                .map(definition -> definition.id())
                                 .sorted(Comparator.comparing(ResourceLocation::toString))
                                 .forEach(id -> {
                                     ItemStack stack = new ItemStack(EQUIPMENT.get());
