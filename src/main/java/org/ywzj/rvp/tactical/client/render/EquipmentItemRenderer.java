@@ -40,6 +40,13 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
         }
         EquipmentDisplay display = entry.display();
         VehicleBedrockModel model = entry.model();
+        if ((context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)
+                && model != null
+                && org.ywzj.rvp.tactical.data.LauncherSpecs.isLauncher(
+                        org.ywzj.rvp.tactical.item.EquipmentStackData.readDefinitionId(stack).orElse(null))) {
+            renderLauncherThirdPerson(stack, model, display, context, poseStack, buffer, packedLight);
+            return;
+        }
         if (usesModel(context) && model != null) {
             renderModel(stack, model, display, context, poseStack, buffer, packedLight);
         } else if (display.icon() != null) {
@@ -84,6 +91,52 @@ public class EquipmentItemRenderer extends BlockEntityWithoutLevelRenderer {
             if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
                 instance.getBone(missile).visible = false;
             }
+            EquipmentModelRenderer.render(model, instance, poseStack, buffer, display.texture(), packedLight);
+        } finally {
+            poseStack.popPose();
+        }
+    }
+
+    /**
+     * 发射器第三人称渲染（对照 TACZ SbmGunTransforms.applyThirdPerson / SBW 骨骼挂点做法）：
+     * 在 ItemInHandLayer 的手部空间里（-Z 为角色前方、+Y 向上），把模型绕 Y 转 180° 使 +Z 筒口朝前，
+     * 再把模型右手握持骨 hand_r（左手上下文为 hand_l）对齐到手部原点，不叠加 +0.5 方块居中偏移。
+     * 显示定义的 third_person 变换仅提供缩放与微小平移。
+     */
+    private static void renderLauncherThirdPerson(ItemStack stack, VehicleBedrockModel model, EquipmentDisplay display,
+                                                  ItemDisplayContext context, PoseStack poseStack,
+                                                  MultiBufferSource buffer, int packedLight) {
+        poseStack.pushPose();
+        try {
+            var instance = model.createBakedInstance();
+            int missile = instance.getIndex("missile");
+            if (missile >= 0 && !org.ywzj.rvp.tactical.item.LauncherStackData.isLoaded(stack)) {
+                instance.getBone(missile).visible = false;
+            }
+            EquipmentDisplay.Transform transform = display.transforms().get(contextKey(context));
+            float scale = transform != null && transform.scale() != null ? (float) transform.scale().x() : 1.0F;
+            float offsetX = 0.0F;
+            float offsetY = 0.0F;
+            float offsetZ = 0.0F;
+            if (transform != null && transform.translation() != null) {
+                offsetX = (float) transform.translation().x();
+                offsetY = (float) transform.translation().y();
+                offsetZ = (float) transform.translation().z();
+            }
+            String anchorName = context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND ? "hand_l" : "hand_r";
+            int anchor = instance.getIndex(anchorName);
+            org.joml.Vector3f grip = new org.joml.Vector3f();
+            if (anchor >= 0 && instance.getBone(anchor) != null) {
+                var bone = instance.getBone(anchor).definition();
+                if (bone.rotateAroundPivot()) {
+                    grip.set(bone.pivotX(), bone.pivotY(), bone.pivotZ());
+                }
+                instance.getGlobalTransform(anchor).transformPosition(grip);
+            }
+            poseStack.translate(offsetX, offsetY, offsetZ);
+            poseStack.mulPose(Axis.YP.rotationDegrees(180.0F));
+            poseStack.scale(scale, scale, scale);
+            poseStack.translate(-grip.x, -grip.y, -grip.z);
             EquipmentModelRenderer.render(model, instance, poseStack, buffer, display.texture(), packedLight);
         } finally {
             poseStack.popPose();

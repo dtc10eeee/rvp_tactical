@@ -5,7 +5,6 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.ywzj.rvp.tactical.network.TacticalNetwork;
 import org.ywzj.rvp.tactical.registry.EquipmentRegistries;
-import org.ywzj.rvp.tactical.registry.TacticalPackInstaller;
 
 @Mod(TacticalEquipmentMod.MOD_ID)
 public final class TacticalEquipmentMod {
@@ -13,8 +12,7 @@ public final class TacticalEquipmentMod {
     public static final String MOD_ID = "rvp_gadget";
 
     public TacticalEquipmentMod(FMLJavaModLoadingContext context) {
-        // 与 LV/RVP 载具包同款：首启把 jar 内嵌内容包自解压到游戏目录 rvp_gadget/（外部可编辑覆盖）
-        TacticalPackInstaller.ensureInstalled();
+        // 内容包直接内置于 jar 标准 data/ 与 assets/ 路径，不再自解压外部目录。
         IEventBus modBus = context.getModEventBus();
         TacticalNetwork.init();
         EquipmentRegistries.register(modBus);

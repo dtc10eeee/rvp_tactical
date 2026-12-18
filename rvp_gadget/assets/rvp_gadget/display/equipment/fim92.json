@@ -51,35 +51,35 @@
     "third_person_right_hand": {
       "translation": [
         0.0,
-        0.15,
-        -0.1
+        0.06,
+        0.0
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
       ],
       "scale": [
-        1.1,
-        1.1,
-        1.1
+        1.0,
+        1.0,
+        1.0
       ]
     },
     "third_person_left_hand": {
       "translation": [
         0.0,
-        0.15,
-        -0.1
+        0.06,
+        0.0
       ],
       "rotation": [
         0,
-        90,
+        0,
         0
       ],
       "scale": [
-        1.1,
-        1.1,
-        1.1
+        1.0,
+        1.0,
+        1.0
       ]
     }
   }

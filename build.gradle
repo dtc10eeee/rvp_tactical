@@ -91,10 +91,13 @@ tasks.named('processResources', ProcessResources).configure {
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
-    // 内容包单一来源为工程根 rvp_gadget/；整包打进 jar 根 rvp_gadget/，由 TacticalPackInstaller
-    // 首启自解压到游戏目录 rvp_gadget/（与 LV/RVP 载具包同款），外部目录可直接编辑覆盖/扩展。
-    from('rvp_gadget') {
-        into 'rvp_gadget'
+    // 内容包单一来源为工程根 rvp_gadget/；data/ 与 assets/ 直接打进 jar 标准资源路径，
+    // 由原版资源栈加载（暂不提供外部扩展包目录/自解压）。
+    from('rvp_gadget/data') {
+        into 'data'
+    }
+    from('rvp_gadget/assets') {
+        into 'assets'
     }
 }
 
