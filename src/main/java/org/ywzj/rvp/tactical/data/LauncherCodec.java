@@ -22,7 +22,7 @@ final class LauncherCodec {
             "animations", "ui", "hip_fire");
     /** 基础散布、移动增量和腾空增量，均为度。 */
     private static final Set<String> HIP_FIRE_KEYS = Set.of("base", "movement", "airborne");
-    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "min_range", "laser_designator");
+    private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "min_range", "laser_designator", "command_guidance");
     private static final Set<String> THERMAL_KEYS = Set.of("available", "default_on");
     private static final Set<String> LOCK_KEYS = Set.of("required", "targets");
     private static final Set<String> BACKBLAST_KEYS = Set.of("enabled", "length", "damage", "particle_count");
@@ -39,7 +39,7 @@ final class LauncherCodec {
     private static final Set<String> SEEKER_KEYS = Set.of(
             "max_radius", "progress_radius", "locked_radius", "thickness",
             "color", "locked_color", "pulse_period_ticks");
-    private static final Set<String> LAYOUTS = Set.of(LauncherSpec.LAYOUT_CLU, LauncherSpec.LAYOUT_SEEKER, LauncherSpec.LAYOUT_OPTIC);
+    private static final Set<String> LAYOUTS = Set.of(LauncherSpec.LAYOUT_CLU, LauncherSpec.LAYOUT_SEEKER, LauncherSpec.LAYOUT_OPTIC, LauncherSpec.LAYOUT_IRON);
     private static final Pattern TEXTURE = Pattern.compile("^[a-z0-9_.-]+:textures/.+[.]png$");
     private static final Set<String> TARGET_CATEGORIES = Set.of("air_vehicle", "ground_vehicle", "any_vehicle", "living");
 
@@ -81,7 +81,10 @@ final class LauncherCodec {
                     : 0.0D;
             boolean laser = modeObj.has("laser_designator")
                     && JsonAccess.requireBoolean(origin, modePath, modeObj, "laser_designator");
-            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon, minRange, laser));
+            boolean command = modeObj.has("command_guidance")
+                    && JsonAccess.requireBoolean(origin, modePath, modeObj, "command_guidance");
+            if (command && laser) JsonAccess.fail(origin, modePath, "指令制导与激光照射不能同时启用");
+            modes.add(new LauncherSpec.FireMode(modeId, nameKey, weapon, minRange, laser, command));
         }
         String defaultMode = JsonAccess.requireString(origin, basePath, obj, "default_mode");
         if (!modeIds.contains(defaultMode)) {
@@ -255,13 +258,17 @@ final class LauncherCodec {
         String scopePath = JsonAccess.child(basePath, "scope");
         JsonObject scope = JsonAccess.requireObject(origin, scopePath, obj.get("scope"));
         JsonAccess.requireOnlyKeys(origin, scopePath, scope, SCOPE_KEYS);
-        JsonAccess.requirePresent(origin, scopePath, scope, "layout", "day");
+        JsonAccess.requirePresent(origin, scopePath, scope, "layout");
         String layout = JsonAccess.requireString(origin, scopePath, scope, "layout");
         if (!LAYOUTS.contains(layout)) {
             JsonAccess.fail(origin, JsonAccess.child(scopePath, "layout"),
                     "layout 只接受 " + LAYOUTS + ": " + layout);
         }
-        ResourceLocation day = decodeTexture(origin, JsonAccess.child(scopePath, "day"),
+        boolean iron = LauncherSpec.LAYOUT_IRON.equals(layout);
+        if (iron && (scope.has("day") || scope.has("overlay"))) {
+            JsonAccess.fail(origin, scopePath, "机瞄不接受镜片纹理");
+        }
+        ResourceLocation day = iron ? null : decodeTexture(origin, JsonAccess.child(scopePath, "day"),
                 JsonAccess.requireString(origin, scopePath, scope, "day"));
         ResourceLocation overlay = scope.has("overlay")
                 ? decodeTexture(origin, JsonAccess.child(scopePath, "overlay"),
@@ -377,6 +384,7 @@ final class LauncherCodec {
             if (mode.minRange() > 0.0D) {
                 m.addProperty("min_range", mode.minRange());
             }
+            if (mode.commandGuidance()) m.addProperty("command_guidance", true);
             if (mode.laserDesignator()) m.addProperty("laser_designator", true);
             modes.add(m);
         }
@@ -445,7 +453,7 @@ final class LauncherCodec {
         JsonObject obj = new JsonObject();
         JsonObject scope = new JsonObject();
         scope.addProperty("layout", ui.scope().layout());
-        scope.addProperty("day", ui.scope().dayTexture().toString());
+        if (ui.scope().dayTexture() != null) scope.addProperty("day", ui.scope().dayTexture().toString());
         if (ui.scope().overlayTexture() != null) {
             scope.addProperty("overlay", ui.scope().overlayTexture().toString());
         }

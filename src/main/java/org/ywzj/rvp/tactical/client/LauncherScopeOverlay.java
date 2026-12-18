@@ -69,7 +69,7 @@ public final class LauncherScopeOverlay implements IGuiOverlay {
             return;
         }
         LauncherSpec spec = LauncherClientState.currentSpec();
-        if (spec == null || !LauncherClientState.isScopeActive()) {
+        if (spec == null || spec.ironSight() || !LauncherClientState.isScopeActive()) {
             return;
         }
         LauncherSpec.UiSpec ui = spec.ui();

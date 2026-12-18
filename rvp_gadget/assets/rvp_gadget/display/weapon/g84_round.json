@@ -1,0 +1,7 @@
+{
+  "type": "ywzj_rvp:weapon",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:missile/akeron120_gadget",
+  "texture": "rvp_gadget:textures/equipment/akeron120_gadget.png",
+  "animations": "rvp_gadget:missile/akeron120_gadget"
+}

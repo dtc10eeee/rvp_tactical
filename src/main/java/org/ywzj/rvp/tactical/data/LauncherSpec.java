@@ -34,6 +34,13 @@ public record LauncherSpec(
     /** 2048×512 横幅，正中 512×512 是独立的圆形瞄具。 */
     public static final String LAYOUT_OPTIC = "optic";
 
+    /** 使用模型标尺的机瞄，不加载镜片。 */
+    public static final String LAYOUT_IRON = "iron";
+
+    public boolean ironSight() {
+        return ui != null && LAYOUT_IRON.equals(ui.scope().layout());
+    }
+
     public LauncherSpec {
         fireModes = fireModes == null ? List.of() : List.copyOf(fireModes);
         zoomLevels = zoomLevels == null ? List.of(1.0D) : List.copyOf(zoomLevels);
@@ -41,7 +48,13 @@ public record LauncherSpec(
     }
 
     /** laserDesignator 只为此模式发布玩家瞄准信号，是否需要锁定由 lock.required 决定。 */
-    public record FireMode(String id, String nameKey, ResourceLocation weapon, double minRange, boolean laserDesignator) {
+    public record FireMode(String id, String nameKey, ResourceLocation weapon, double minRange,
+                           boolean laserDesignator, boolean commandGuidance) {
+        /** 兼容原有数据包与外部调用者。指令制导单独记录，不对外发布激光点。 */
+        public FireMode(String id, String nameKey, ResourceLocation weapon, double minRange, boolean laserDesignator) {
+            this(id, nameKey, weapon, minRange, laserDesignator, false);
+        }
+
         public FireMode(String id, String nameKey, ResourceLocation weapon, double minRange) {
             this(id, nameKey, weapon, minRange, false);
         }
@@ -74,7 +87,7 @@ public record LauncherSpec(
 
     public record UiSpec(ScopeUi scope, @Nullable LockUi lock, Contacts contacts) {}
 
-    public record ScopeUi(String layout, ResourceLocation dayTexture, @Nullable ResourceLocation overlayTexture) {}
+    public record ScopeUi(String layout, @Nullable ResourceLocation dayTexture, @Nullable ResourceLocation overlayTexture) {}
 
     /** 开镜视场内的敌我目标标记（EODAS 风格）：友军空心圆、敌军菱形；range=0 关闭。 */
     public record Contacts(double range) {}

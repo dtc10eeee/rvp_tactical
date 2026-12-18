@@ -24,6 +24,8 @@ final class LauncherDesignation {
     private static final String HANDHELD = "rvp_gadget:designated";
     /** 本模组最后一次提交的点，只有服务端线程访问。 */
     private static final Map<UUID, Vec3> published = new HashMap<>();
+    /** 单兵指令瞄准点独立保存在本服，避免被激光制导弹读取。 */
+    private static final Map<UUID, Vec3> commands = new HashMap<>();
     /** 无遮挡时的游戏瞄准距离上限，单位为方块。 */
     private static final int RANGE = 512;
 
@@ -33,14 +35,22 @@ final class LauncherDesignation {
         if (entity != null) entity.getPersistentData().putBoolean(HANDHELD, true);
     }
 
-    static void publish(ServerPlayer player) {
+    static void publish(ServerPlayer player, boolean command) {
         Vec3 point = pick(player);
+        UUID id = player.getUUID();
+        if (command) {
+            if (published.containsKey(id)) clear(id);
+            commands.put(id, point);
+            return;
+        }
+        commands.remove(id);
         // 复用母包的公开会话入口，让其它读取该玩家信号的 RVP 弹体也能得到照射点。
         RVP_SaclosOperatorSession.setDesignation(player.getUUID(), true, point);
         published.put(player.getUUID(), point);
     }
 
     static void clear(UUID owner) {
+        commands.remove(owner);
         Vec3 last = published.remove(owner);
         // 载具可能已接管会话。原包保存传入的 Vec3 引用，只能清理我们写入的那一次。
         if (last != null && RVP_SaclosOperatorSession.getDesignationPoint(owner) == last) {
@@ -49,6 +59,7 @@ final class LauncherDesignation {
     }
 
     static void clearAll() {
+        commands.clear();
         for (UUID id : java.util.List.copyOf(published.keySet())) clear(id);
     }
 
@@ -76,7 +87,7 @@ final class LauncherDesignation {
 
     static void install() {
         for (var type : new RVP_EnumGuidanceType[]{RVP_EnumGuidanceType.LBR,
-                RVP_EnumGuidanceType.LH, RVP_EnumGuidanceType.SALH}) {
+                RVP_EnumGuidanceType.SACLOS, RVP_EnumGuidanceType.LH, RVP_EnumGuidanceType.SALH}) {
             var previous = RVP_RuntimeGuidanceSourceRegistry.get(type);
             if (previous != null && !(previous instanceof Source)) {
                 // 仅适配没有载具武器站的发射器，原包已有的制导源继续处理其它弹体。
@@ -98,6 +109,13 @@ final class LauncherDesignation {
             if (!(projectile.getOwner() instanceof ServerPlayer player) || player.level() != projectile.level()
                     || !player.isAlive() || !player.isUsingItem() || player.isPassenger()) {
                 return RVP_GuidanceIntent.failed(type());
+            }
+            // 没有载具武器站的指令弹只读本人的手持瞄准点。飞行解算仍由 RVP 负责。
+            if (type() == RVP_EnumGuidanceType.SACLOS) {
+                Vec3 target = commands.get(player.getUUID());
+                if (target == null) return RVP_GuidanceIntent.failed(type());
+                projectile.setTargetPos(target);
+                return RVP_GuidanceIntent.point(target, true, 1.0, type());
             }
             Vec3 point = published.get(player.getUUID());
             if (point == null || RVP_SaclosOperatorSession.getDesignationPoint(player.getUUID()) != point) {

@@ -70,13 +70,10 @@ public final class LauncherFirstPersonRenderer {
             return;
         }
         event.setCanceled(true);
-        if (LauncherClientState.isScopeActive()) {
-            return;
-        }
         boolean holster = LauncherClientState.state() == LauncherClientState.AnimState.HOLSTER;
         ResourceLocation defId = holster ? LauncherClientState.holsterDefId() : LauncherClientState.currentDefId();
         LauncherSpec spec = holster ? LauncherClientState.holsterSpec() : LauncherClientState.currentSpec();
-        if (defId == null || spec == null) {
+        if (defId == null || spec == null || (LauncherClientState.isScopeActive() && !spec.ironSight())) {
             return;
         }
         EquipmentClientDisplays.ClientEntry entry = EquipmentClientDisplays.entry(defId).orElse(null);
@@ -120,16 +117,17 @@ public final class LauncherFirstPersonRenderer {
             pose.scale((float) transform.scale().x(), (float) transform.scale().y(), (float) transform.scale().z());
         } else {
             pose.scale(VIEW_SCALE, VIEW_SCALE, VIEW_SCALE);
-            composeView(pose, instance);
         }
+        composeView(pose, instance);
     }
 
-    /** 只修正默认第一人称构图，不改动相机、玩家或模型资源。 */
+    /** 统一校正自定义比例和默认比例下的瞄具中心，不改动相机、玩家或模型资源。 */
     private static void composeView(PoseStack pose, BakedModelInstance instance) {
         float phase = LauncherClientState.framePhase();
         var state = LauncherClientState.state();
         // 换弹轨迹由动作资源完整定义，尤其不能反向抵消向屏幕下缘的移动。
-        if (state != LauncherClientState.AnimState.AIM_IN && state != LauncherClientState.AnimState.AIM_OUT) return;
+        boolean firing = state == LauncherClientState.AnimState.FIRE;
+        if (!firing && state != LauncherClientState.AnimState.AIM_IN && state != LauncherClientState.AnimState.AIM_OUT) return;
         int lens = instance.getIndex("scope");
         if (lens < 0) lens = instance.getIndex("clu");
         if (lens < 0) return;
@@ -139,7 +137,7 @@ public final class LauncherFirstPersonRenderer {
         instance.getGlobalTransform(lens).transformPosition(point);
         pose.last().pose().transformPosition(point);
         // 举镜末段将光学组件的枢轴平滑移向画面中心，退镜反向淡出。
-        float raised = state == LauncherClientState.AnimState.AIM_IN ? phase : 1 - phase;
+        float raised = firing ? 1 : state == LauncherClientState.AnimState.AIM_IN ? phase : 1 - phase;
         float t = Math.max(0, Math.min(1, (raised - 0.28F) / 0.46F));
         float weight = t * t * (3 - 2 * t);
         pose.last().pose().translateLocal(-point.x * weight, -point.y * weight, 0);

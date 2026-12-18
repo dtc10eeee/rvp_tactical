@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "kind": "launcher",
+  "cooldown_ticks": 5,
+  "rvp_weapon": "rvp_gadget:sraw_round",
+  "launcher": {
+    "fire_modes": [
+      {
+        "id": "saclos",
+        "name_key": "equipment.rvp_gadget.sraw.mode.saclos",
+        "rvp_weapon": "rvp_gadget:sraw_round",
+        "command_guidance": true
+      }
+    ],
+    "default_mode": "saclos",
+    "magazine_size": 1,
+    "reload_ticks": 120,
+    "fire_interval_ticks": 10,
+    "prepare_ticks": 4,
+    "ammo_item": "rvp_gadget:ammo_sraw",
+    "zoom_levels": [
+      4
+    ],
+    "default_zoom_index": 0,
+    "thermal": {
+      "available": false,
+      "default_on": false
+    },
+    "lock": {
+      "required": false
+    },
+    "hip_fire": {
+      "base": 3.2,
+      "movement": 3.6,
+      "airborne": 5.5
+    },
+    "muzzle_offset": [
+      0.22,
+      -0.12,
+      0.45
+    ],
+    "backblast": {
+      "enabled": true,
+      "length": 3.0,
+      "damage": 0.0,
+      "particle_count": 24
+    },
+    "animations": {
+      "clips": {
+        "idle": "animation.sraw.idle",
+        "equip": "animation.sraw.equip",
+        "aim_in": "animation.sraw.aim_in",
+        "aim_out": "animation.sraw.aim_out",
+        "fire": "animation.sraw.fire",
+        "reload": "animation.sraw.reload",
+        "holster": "animation.sraw.holster"
+      },
+      "events": {
+        "scope_ready": 0.34,
+        "launch": 0.05,
+        "reload_insert": 2.94,
+        "reload_complete": 6
+      }
+    },
+    "ui": {
+      "scope": {
+        "layout": "optic",
+        "day": "rvp_gadget:textures/gui/launcher/pzf3_optic.png"
+      }
+    }
+  }
+}

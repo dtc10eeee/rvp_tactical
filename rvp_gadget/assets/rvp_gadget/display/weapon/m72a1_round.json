@@ -1,0 +1,6 @@
+{
+  "type": "ywzj_rvp:weapon",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:missile/m72a1_round",
+  "texture": "rvp_gadget:textures/equipment/m72a1.png"
+}

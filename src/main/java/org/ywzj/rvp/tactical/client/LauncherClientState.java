@@ -147,7 +147,7 @@ public final class LauncherClientState {
     /** 乘员同步与本体镜头切换可能相差一帧，两者都退出后才重新拿起道具。 */
     static boolean mounted(LocalPlayer player) {
         var vehicle = LocalVehiclePlayer.instance;
-        return player.isPassenger() || (vehicle != null && vehicle.onVehicle());
+        return player.isPassenger() || RVP_ClientHitlState.isActive() || (vehicle != null && vehicle.onVehicle());
     }
 
     public static void tick() {

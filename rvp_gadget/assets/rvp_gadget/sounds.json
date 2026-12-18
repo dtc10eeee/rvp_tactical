@@ -20,7 +20,7 @@
   "launcher_fim92_reload": {
     "subtitle": "subtitles.rvp_gadget.launcher_fim92_reload",
     "sounds": [
-      "rvp_gadget:launcher/fim92_reload"
+      "rvp_gadget:launcher/fim92_field_reload"
     ]
   },
   "launcher_fim92_locking": {
@@ -56,19 +56,19 @@
   "launcher_javelin_reload": {
     "subtitle": "subtitles.rvp_gadget.launcher_javelin_reload",
     "sounds": [
-      "rvp_gadget:launcher/javelin_reload"
+      "rvp_gadget:launcher/javelin_field_reload"
     ]
   },
   "launcher_javelin_locking": {
     "subtitle": "subtitles.rvp_gadget.launcher_javelin_locking",
     "sounds": [
-      "rvp_gadget:launcher/javelin_locking"
+      "rvp_gadget:launcher/mchr_lockon"
     ]
   },
   "launcher_javelin_locked": {
     "subtitle": "subtitles.rvp_gadget.launcher_javelin_locked",
     "sounds": [
-      "rvp_gadget:launcher/javelin_locked"
+      "rvp_gadget:launcher/mchr_locked"
     ]
   },
   "launcher_hvm2_fire_1p": {
@@ -91,7 +91,7 @@
   },
   "launcher_hvm2_reload": {
     "sounds": [
-      "rvp_gadget:launcher/fim92_reload"
+      "rvp_gadget:launcher/hvm2_field_reload"
     ],
     "subtitle": "subtitles.rvp_gadget.launcher_hvm2_reload"
   },
@@ -115,8 +115,80 @@
   },
   "launcher_pzf3_reload": {
     "sounds": [
-      "rvp_gadget:launcher/javelin_reload"
+      "rvp_gadget:launcher/pzf3_field_reload"
     ],
     "subtitle": "subtitles.rvp_gadget.launcher_pzf3_reload"
+  },
+  "launcher_sraw_fire_1p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_1p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_sraw_fire_1p"
+  },
+  "launcher_sraw_fire_3p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_3p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_sraw_fire_3p"
+  },
+  "launcher_sraw_fire_far": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_far"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_sraw_fire_far"
+  },
+  "launcher_sraw_reload": {
+    "sounds": [
+      "rvp_gadget:launcher/sraw_field_reload"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_sraw_reload"
+  },
+  "launcher_m72a1_fire_1p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_1p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_m72a1_fire_1p"
+  },
+  "launcher_m72a1_fire_3p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_3p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_m72a1_fire_3p"
+  },
+  "launcher_m72a1_fire_far": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_far"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_m72a1_fire_far"
+  },
+  "launcher_m72a1_reload": {
+    "sounds": [
+      "rvp_gadget:launcher/m72a1_field_reload"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_m72a1_reload"
+  },
+  "launcher_g84_fire_1p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_1p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_g84_fire_1p"
+  },
+  "launcher_g84_fire_3p": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_3p"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_g84_fire_3p"
+  },
+  "launcher_g84_fire_far": {
+    "sounds": [
+      "rvp_gadget:launcher/javelin_fire_far"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_g84_fire_far"
+  },
+  "launcher_g84_reload": {
+    "sounds": [
+      "rvp_gadget:launcher/g84_field_reload"
+    ],
+    "subtitle": "subtitles.rvp_gadget.launcher_g84_reload"
   }
 }

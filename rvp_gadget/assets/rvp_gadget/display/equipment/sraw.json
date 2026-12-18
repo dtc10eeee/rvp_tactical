@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "type": "rvp_gadget:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:launcher/sraw",
+  "texture": "rvp_gadget:textures/equipment/sraw.png",
+  "icon": "rvp_gadget:textures/item/sraw.png",
+  "animations": "rvp_gadget:launcher/sraw_hold14",
+  "transforms": {
+    "ground": {
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    },
+    "first_person_right_hand": {
+      "translation": [
+        0.435,
+        -0.395,
+        -0.79
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1.806,
+        1.806,
+        1.806
+      ]
+    },
+    "first_person_left_hand": {
+      "translation": [
+        -0.435,
+        -0.395,
+        -0.79
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1.806,
+        1.806,
+        1.806
+      ]
+    },
+    "third_person_right_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
+      ]
+    },
+    "third_person_left_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
+      ]
+    }
+  }
+}

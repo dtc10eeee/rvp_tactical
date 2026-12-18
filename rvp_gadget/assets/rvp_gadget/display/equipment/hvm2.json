@@ -2,10 +2,10 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/hvm2_module",
+  "model": "rvp_gadget:launcher/hvm2_rail",
   "texture": "rvp_gadget:textures/equipment/hvm2.png",
   "icon": "rvp_gadget:textures/item/hvm2.png",
-  "animations": "rvp_gadget:launcher/hvm2_module",
+  "animations": "rvp_gadget:launcher/hvm2_hold14",
   "transforms": {
     "ground": {
       "scale": [
@@ -16,26 +16,36 @@
     },
     "first_person_right_hand": {
       "translation": [
-        0.255,
-        -0.29,
-        -0.5
+        0.3876,
+        -0.4408,
+        -0.76
       ],
       "rotation": [
         0,
         187,
         0
+      ],
+      "scale": [
+        1.892,
+        1.892,
+        1.892
       ]
     },
     "first_person_left_hand": {
       "translation": [
-        -0.255,
-        -0.29,
-        -0.5
+        -0.3876,
+        -0.4408,
+        -0.76
       ],
       "rotation": [
         0,
         173,
         0
+      ],
+      "scale": [
+        1.892,
+        1.892,
+        1.892
       ]
     },
     "third_person_right_hand": {
@@ -48,6 +58,11 @@
         0,
         90,
         0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
       ]
     },
     "third_person_left_hand": {
@@ -60,6 +75,11 @@
         0,
         90,
         0
+      ],
+      "scale": [
+        1.1,
+        1.1,
+        1.1
       ]
     }
   }

@@ -93,6 +93,11 @@ public final class LauncherClientEvents {
             if (id.equals(VanillaGuiOverlay.CROSSHAIR.id()) && HipFireReticle.visible()) event.setCanceled(true);
             return;
         }
+        // 机瞄保留原版状态栏，只移除叠在标尺上的原版准星。
+        if (LauncherClientState.currentSpec().ironSight()) {
+            if (id.equals(VanillaGuiOverlay.CROSSHAIR.id())) event.setCanceled(true);
+            return;
+        }
         // 只收起被动聊天消息，玩家打开聊天界面后仍可正常查看和输入。
         if (Minecraft.getInstance().screen != null) return;
         if (id.equals(VanillaGuiOverlay.CHAT_PANEL.id())
@@ -140,7 +145,7 @@ public final class LauncherClientEvents {
         LocalPlayer player = mc.player;
         LauncherSpec spec = LauncherClientState.currentSpec();
         if (player == null || mc.level == null || spec == null
-                || spec.ui() != null && LauncherSpec.LAYOUT_OPTIC.equals(spec.ui().scope().layout())) {
+                || spec.ironSight() || spec.ui() != null && LauncherSpec.LAYOUT_OPTIC.equals(spec.ui().scope().layout())) {
             LauncherClientState.setContacts(List.of());
             return;
         }

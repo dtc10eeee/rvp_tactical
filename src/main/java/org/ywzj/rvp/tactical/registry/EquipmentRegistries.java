@@ -46,6 +46,17 @@ public final class EquipmentRegistries {
     public static final RegistryObject<Item> AMMO_PZF3 = ITEMS.register("ammo_pzf3",
             () -> new Item(new Item.Properties().stacksTo(8)));
 
+    /** 单兵指令制导弹药。 */
+    public static final RegistryObject<Item> AMMO_SRAW = ITEMS.register("ammo_sraw",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+    /** 轻型火箭弹药。 */
+    public static final RegistryObject<Item> AMMO_M72A1 = ITEMS.register("ammo_m72a1",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+
+    /** 视频制导弹药。 */
+    public static final RegistryObject<Item> AMMO_G84 = ITEMS.register("ammo_g84",
+            () -> new Item(new Item.Properties().stacksTo(8)));
+
     /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
     public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
             () -> CreativeModeTab.builder()
@@ -64,6 +75,9 @@ public final class EquipmentRegistries {
                         output.accept(AMMO_JAVELIN.get());
                         output.accept(AMMO_HVM2.get());
                         output.accept(AMMO_PZF3.get());
+                        output.accept(AMMO_SRAW.get());
+                        output.accept(AMMO_M72A1.get());
+                        output.accept(AMMO_G84.get());
                     })
                     .build());
 

@@ -163,7 +163,7 @@ public final class LauncherService {
             return;
         }
         // 只标记本模组生成、启用照射的弹体，不改变载具或其他扩展的同型弹药。
-        if (mode.laserDesignator()) {
+        if (mode.laserDesignator() || mode.commandGuidance()) {
             LauncherDesignation.mark(player.serverLevel().getEntity(outcome.entityId()));
         }
         LauncherStackData.setLoaded(stack, false);
@@ -316,8 +316,8 @@ public final class LauncherService {
             if (held != null && player.getTicksUsingItem() >= held.spec().prepareTicks()) {
                 var spec = held.spec();
                 var mode = spec.mode(LauncherStackData.getMode(held.stack(), spec));
-                if (mode != null && mode.laserDesignator()) {
-                    LauncherDesignation.publish(player);
+                if (mode != null && (mode.laserDesignator() || mode.commandGuidance())) {
+                    LauncherDesignation.publish(player, mode.commandGuidance());
                     return;
                 }
             }

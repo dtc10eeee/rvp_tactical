@@ -33,6 +33,6 @@ side="BOTH"
 [[dependencies.${mod_id}]]
 modId="ywzj_rvp"
 mandatory=true
-versionRange="[0.1.3_0.6.3,)"
+versionRange="[0.1.4_0.6.3,)"
 ordering="AFTER"
 side="BOTH"

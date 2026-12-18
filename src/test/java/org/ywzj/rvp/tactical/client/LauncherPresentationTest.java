@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.joml.Matrix4d;
 import org.joml.Vector3d;
 import org.junit.jupiter.api.Test;
 import org.ywzj.rvp.tactical.data.EquipmentCodec;
@@ -26,7 +27,7 @@ class LauncherPresentationTest {
 
     @Test
     void equippedReloadClipsAndInsertEventsUseServerDuration() throws Exception {
-        for (String id : new String[]{"javelin", "fim92", "pzf3", "hvm2"}) {
+        for (String id : new String[]{"javelin", "fim92", "pzf3", "hvm2", "m72a1", "sraw", "g84"}) {
             JsonObject data = read("data/rvp_gadget/equipment/" + id + ".json").getAsJsonObject("launcher");
             int ticks = data.get("reload_ticks").getAsInt();
             JsonObject animation = data.getAsJsonObject("animations");
@@ -39,7 +40,7 @@ class LauncherPresentationTest {
             double insert = animation.getAsJsonObject("events").get("reload_insert").getAsDouble();
             double seconds = ticks / 20.0;
             double insertAt = seconds * insert / duration;
-            assertEquals(seconds * (id.equals("pzf3") ? .36 : .49), insertAt, 0.0001);
+            assertEquals(seconds * (id.equals("pzf3") ? .36 : id.equals("g84") ? .33 : .49), insertAt, 0.0001);
             assertTrue(LauncherAnimationTime.sample(insertAt - 0.01, duration, false, ticks) < insert);
             assertTrue(LauncherAnimationTime.sample(insertAt + 0.01, duration, false, ticks) >= insert);
             assertEquals(duration, LauncherAnimationTime.sample(seconds + 1, duration, false, ticks));
@@ -117,7 +118,8 @@ class LauncherPresentationTest {
             var bones = clip.getAsJsonObject("bones");
             if (id.equals("pzf3")) {
                 assertEquals("body", bone(equippedModel(id), "hand_r").get("parent").getAsString());
-                assertFalse(bones.getAsJsonObject("hand_r").has("position"));
+                // 右手相对握把可有固定偏移，不能随送弹动作漂移。
+                assertEquals(1, bones.getAsJsonObject("hand_r").getAsJsonObject("position").size());
                 // 托弹入镜时，手掌与弹体保持相同的横向、竖向运动。
                 var hand = bones.getAsJsonObject("hand_l").getAsJsonObject("position");
                 var round = bones.getAsJsonObject("missile").getAsJsonObject("position");
@@ -183,8 +185,104 @@ class LauncherPresentationTest {
         for (String key : tube.keySet()) {
             if (vectorAt(tube, key).length() > .001) assertEquals(grip, vectorAt(hand, key));
         }
-        assertEquals(0, sample(hand, 0).length(), .001);
-        assertEquals(0, sample(hand, 6 * rate).length(), .001);
+        assertEquals(sample(hand, 0), sample(hand, 6 * rate));
+    }
+
+    private static JsonObject equippedClips(String id) throws Exception {
+        String path = read(ASSETS + "display/equipment/" + id + ".json").get("animations").getAsString().split(":")[1];
+        return read(ASSETS + "animations/bedrock/" + path + ".json").getAsJsonObject("animations");
+    }
+
+    @Test
+    void handsKeepTheirGripAcrossAimAndReloadTransitions() throws Exception {
+        for (String id : List.of("g84", "m72a1", "javelin", "sraw", "pzf3", "hvm2", "fim92")) {
+            var clips = equippedClips(id);
+            String prefix = "animation." + id + ".";
+            for (String side : List.of("hand_l", "hand_r")) {
+                var rest = clips.getAsJsonObject(prefix + "idle").getAsJsonObject("bones").getAsJsonObject(side);
+                for (String channel : List.of("position", "rotation")) {
+                    var base = sample(rest.getAsJsonObject(channel), 0);
+                    for (String name : List.of("aim_in", "aim_out", "fire", "equip", "holster", "reload")) {
+                        var clip = clips.getAsJsonObject(prefix + name);
+                        var track = clip.getAsJsonObject("bones").getAsJsonObject(side).getAsJsonObject(channel);
+                        assertEquals(0, base.distance(sample(track, 0)), .001, id + name);
+                        assertEquals(0, base.distance(sample(track, clip.get("animation_length").getAsDouble())), .001, id + name);
+                        if (!name.equals("reload")) assertEquals(1, track.size(), id + name);
+                    }
+                }
+            }
+        }
+    }
+
+    /** 复现第一人称手臂的局部变换，检查握把下段是否在拳心内。 */
+    private static Matrix4d palm(JsonObject model, JsonObject bones, boolean right, double time) {
+        String side = right ? "hand_r" : "hand_l";
+        var track = bones.getAsJsonObject(side);
+        var p = vector(bone(model, side).getAsJsonArray("pivot")).add(sample(track.getAsJsonObject("position"), time));
+        var r = sample(track.getAsJsonObject("rotation"), time).mul(Math.PI / 180);
+        return new Matrix4d().translation(-p.x, p.y, p.z).rotateZYX(r.z, -r.y, -r.x)
+                .translate(0, -.55, 0).rotateY(Math.toRadians(right ? 24 : -33))
+                .rotateX(Math.toRadians(right ? 38 : 43)).scale(.96);
+    }
+
+    @Test
+    void aimGraspsLowerHandlesAndSeparatesSupportHand() throws Exception {
+        for (String id : List.of("javelin", "sraw")) {
+            var model = equippedModel(id);
+            var arms = equippedClips(id).getAsJsonObject("animation." + id + ".aim_in").getAsJsonObject("bones");
+            var right = palm(model, arms, true, 0);
+            var left = palm(model, arms, false, 0);
+            if (id.equals("sraw")) {
+                assertTrue(left.m32() - right.m32() > 7);
+                continue;
+            }
+            assertTrue(left.m30() - right.m30() > 5.5);
+            for (var hand : List.of(right, left)) {
+                var grip = hand.invert().transformPosition(new Vector3d(hand == right ? -1.10 : 1.84, -1.28, 0));
+                assertTrue(Math.abs(grip.x) < 1.5 && Math.abs(grip.y) < 2 && Math.abs(grip.z) < 2, grip::toString);
+            }
+        }
+    }
+
+    @Test
+    void m72ReleasesOldTubeAndPullsFromRearCollar() throws Exception {
+        var model = equippedModel("m72a1");
+        var tracks = equippedClips("m72a1").getAsJsonObject("animation.m72a1.reload").getAsJsonObject("bones");
+        var rear = tracks.getAsJsonObject("rear").getAsJsonObject("position");
+        assertEquals("rear", bone(model, "hand_r").get("parent").getAsString());
+        for (boolean right : List.of(true, false)) {
+            assertTrue(palm(model, tracks, right, .92).m31() < -7);
+        }
+        assertTrue(sample(rear, 2.2).z - sample(rear, 3).z > 5);
+        for (double t = 2.2; t <= 2.95; t += .025) {
+            assertEquals(-8, palm(model, tracks, true, t).m32(), .25);
+        }
+    }
+
+    @Test
+    void g84PushesFromInFrontOfTheNose() throws Exception {
+        var model = equippedModel("g84");
+        var tracks = equippedClips("g84").getAsJsonObject("animation.g84.reload").getAsJsonObject("bones");
+        var round = tracks.getAsJsonObject("missile").getAsJsonObject("position");
+        var vertices = bone(model, "missile").getAsJsonObject("poly_mesh").getAsJsonArray("positions");
+        double tip = 0, tail = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < vertices.size(); i++) {
+            double z = vector(vertices, i).z;
+            tip = Math.max(tip, z);
+            tail = Math.min(tail, z);
+        }
+        assertTrue(tip - tail > 15);
+        for (String key : round.keySet()) {
+            double t = Double.parseDouble(key);
+            if (t < 3.35 || t > 4.35) continue;
+            var hand = palm(model, tracks, false, t);
+            double nose = tip + vectorAt(round, key).z;
+            assertEquals(nose + 1.92, hand.m32(), .32);
+            for (int x : new int[]{-2, 2}) for (int y : new int[]{-10, 2}) {
+                double z = hand.transformPosition(new Vector3d(x, y, -2)).z;
+                assertTrue(z > 9.63 && z > nose - .1, key);
+            }
+        }
     }
 
     private static Vector3d sample(JsonObject track, double seconds) {
@@ -326,13 +424,16 @@ class LauncherPresentationTest {
     }
 
     private static Vector3d vector(JsonArray table, int index) {
-        var v = table.get(index).getAsJsonArray();
+        return vector(table.get(index).getAsJsonArray());
+    }
+
+    private static Vector3d vector(JsonArray v) {
         return new Vector3d(v.get(0).getAsDouble(), v.get(1).getAsDouble(), v.get(2).getAsDouble());
     }
 
     @Test
     void equippedMeshesUseSixtyDegreeCornerNormals() throws Exception {
-        for (String id : new String[]{"pzf3", "hvm2", "javelin", "fim92"}) {
+        for (String id : new String[]{"pzf3", "hvm2", "javelin", "fim92", "sraw", "g84", "m72a1"}) {
             var bones = equippedModel(id).getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject().getAsJsonArray("bones");
             for (var value : bones) {
                 var bone = value.getAsJsonObject();
@@ -402,6 +503,94 @@ class LauncherPresentationTest {
                 // SBM 的 X 镜像叠加第一人称的 180 度旋转，持握时目镜应在筒身左侧。
                 assertTrue(pivots.get(id.equals("javelin") ? "clu" : "scope") < pivots.get("tube"));
             }
+        }
+    }
+
+    @Test
+    void handheldModesRoundTripAndHaveCompleteAssets() throws Exception {
+        var sounds = read(ASSETS + "sounds.json");
+        for (String id : List.of("sraw", "m72a1", "g84", "hvm2", "javelin", "fim92", "pzf3")) {
+            var data = read("data/rvp_gadget/equipment/" + id + ".json").getAsJsonObject("launcher");
+            var spec = EquipmentCodec.decodeLauncher(id, data.toString());
+            assertEquals(spec, EquipmentCodec.decodeLauncher(id, EquipmentCodec.encodeLauncher(spec)));
+            assertEquals(id.equals("sraw"), spec.defaultFireMode().commandGuidance());
+            assertEquals(id.equals("m72a1"), spec.ironSight());
+            var display = read(ASSETS + "display/equipment/" + id + ".json");
+            var clipPath = display.get("animations").getAsString().split(":")[1];
+            var animations = read(ASSETS + "animations/bedrock/" + clipPath + ".json").getAsJsonObject("animations");
+            for (var clip : spec.animations().clips().values()) assertTrue(animations.has(clip), clip);
+            for (String key : List.of("texture", "icon")) {
+                assertTrue(Files.isRegularFile(PACK.resolve(ASSETS + display.get(key).getAsString().split(":")[1])));
+            }
+            String sound = sounds.getAsJsonObject("launcher_" + id + "_reload")
+                    .getAsJsonArray("sounds").get(0).getAsString().split(":")[1];
+            assertTrue(Files.size(PACK.resolve(ASSETS + "sounds/" + sound + ".ogg")) > 4096);
+            if (spec.ironSight()) {
+                assertNull(spec.ui().scope().dayTexture());
+                assertEquals(List.of(1.25), spec.zoomLevels());
+                assertEquals(80, spec.reloadTicks());
+                var model = equippedModel(id);
+                var sight = bone(model, "scope").getAsJsonArray("pivot");
+                var verts = bone(model, "body").getAsJsonObject("poly_mesh").getAsJsonArray("positions");
+                // 标尺顶端的左右两个顶点夹住机瞄轴线，保持实际网格和镜头同心。
+                for (int side : new int[]{-1, 1}) {
+                    boolean found = false;
+                    for (int i = 0; i < verts.size(); i++) {
+                        var v = vector(verts, i);
+                        if (v.z > 12 && Math.abs(v.x - sight.get(0).getAsDouble() - side * .042) < .001
+                                && Math.abs(v.y - sight.get(1).getAsDouble()) < .001) found = true;
+                    }
+                    assertTrue(found);
+                }
+            } else {
+                assertNotNull(spec.ui().scope().dayTexture());
+            }
+        }
+    }
+
+    @Test
+    void newLauncherPayloadsAndHandheldView() throws Exception {
+        var sraw = read("data/rvp_gadget/weapons/sraw_round.json");
+        assertEquals("SACLOS", sraw.getAsJsonObject("guidance_data").get("guidance_type").getAsString());
+        assertEquals(3, sraw.getAsJsonObject("projectile_data").get("max_speed").getAsDouble());
+        assertEquals(100, sraw.getAsJsonObject("collision_data").get("direct_damage").getAsInt());
+        var payload = sraw.getAsJsonObject("submunition_data").getAsJsonArray("releases").get(0).getAsJsonObject()
+                .getAsJsonArray("payloads").get(0).getAsJsonObject().get("weapon_id").getAsString();
+        assertEquals("rvp_gadget:sraw_warhead", payload);
+        assertEquals(400, read("data/rvp_gadget/weapons/sraw_warhead.json")
+                .getAsJsonObject("collision_data").get("direct_damage").getAsInt());
+        var rocket = read("data/rvp_gadget/weapons/m72a1_round.json");
+        assertFalse(rocket.has("submunition_data"));
+        assertEquals(8, rocket.getAsJsonObject("projectile_data").get("velocity").getAsDouble());
+        assertEquals(-.01, rocket.getAsJsonObject("projectile_data").get("gravity").getAsDouble());
+        assertEquals(350, rocket.getAsJsonObject("collision_data").get("direct_damage").getAsInt());
+        assertTrue(rocket.getAsJsonObject("collision_data").getAsJsonObject("direct_damage_factor")
+                .getAsJsonObject("vehicles").get("ywzj_vehicle:wheeled_vehicle").getAsDouble() > 1);
+        var explosion = rocket.getAsJsonObject("detonate_data").getAsJsonObject("explosion_data");
+        assertEquals(4, explosion.get("radius").getAsInt());
+        assertEquals(30, explosion.get("damage").getAsInt());
+        var tv = read("data/rvp_gadget/weapons/g84_round.json");
+        var guidance = tv.getAsJsonObject("guidance_data");
+        assertEquals("HITL_CLOS_TV", guidance.get("guidance_type").getAsString());
+        assertTrue(guidance.get("hitl_handheld").getAsBoolean());
+        assertTrue(guidance.getAsJsonObject("hitl_remote_view").get("enabled").getAsBoolean());
+        assertEquals(400, tv.getAsJsonObject("collision_data").get("direct_damage").getAsInt());
+        var projectile = tv.getAsJsonObject("projectile_data");
+        assertEquals(2, projectile.get("max_speed").getAsInt());
+        assertEquals(512, projectile.get("self_destruct_distance").getAsInt());
+        assertTrue(projectile.get("self_destruct_explode").getAsBoolean());
+    }
+
+    @Test
+    void railStaysWithLauncherAndOpticsStayOnLeft() throws Exception {
+        var model = equippedModel("hvm2");
+        var body = bone(model, "sight_body").getAsJsonObject("poly_mesh").getAsJsonArray("positions");
+        var pack = bone(model, "optic_pack").getAsJsonObject("poly_mesh").getAsJsonArray("positions");
+        var fixed = new java.util.HashSet<Vector3d>();
+        for (int i = 0; i < body.size(); i++) fixed.add(vector(body, i));
+        for (int i = 0; i < pack.size(); i++) assertFalse(fixed.contains(vector(pack, i)));
+        for (String id : List.of("hvm2", "sraw", "g84")) {
+            assertTrue(bone(equippedModel(id), "scope").getAsJsonArray("pivot").get(0).getAsDouble() < 0);
         }
     }
 }

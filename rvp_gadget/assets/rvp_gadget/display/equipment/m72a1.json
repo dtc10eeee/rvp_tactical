@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "type": "rvp_gadget:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:launcher/m72a1",
+  "texture": "rvp_gadget:textures/equipment/m72a1.png",
+  "icon": "rvp_gadget:textures/item/m72a1.png",
+  "animations": "rvp_gadget:launcher/m72a1_hold14",
+  "transforms": {
+    "ground": {
+      "scale": [
+        0.8,
+        0.8,
+        0.8
+      ]
+    },
+    "first_person_right_hand": {
+      "translation": [
+        0.32,
+        -0.315,
+        -0.565
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1.892,
+        1.892,
+        1.892
+      ]
+    },
+    "first_person_left_hand": {
+      "translation": [
+        -0.32,
+        -0.315,
+        -0.565
+      ],
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "scale": [
+        1.892,
+        1.892,
+        1.892
+      ]
+    },
+    "third_person_right_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ],
+      "scale": [
+        1.21,
+        1.21,
+        1.21
+      ]
+    },
+    "third_person_left_hand": {
+      "translation": [
+        0.0,
+        0.15,
+        -0.1
+      ],
+      "rotation": [
+        0,
+        90,
+        0
+      ],
+      "scale": [
+        1.21,
+        1.21,
+        1.21
+      ]
+    }
+  }
+}

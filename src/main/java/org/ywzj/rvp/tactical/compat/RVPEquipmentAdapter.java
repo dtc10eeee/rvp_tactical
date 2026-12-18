@@ -102,11 +102,24 @@ public final class RVPEquipmentAdapter {
                 level, weapon.data(), weapon.kind(),
                 null, null, null, null,
                 owner, spawnPosition,
-                new RVP_BaseBullet.AimRot(xRot, yRot), look.scale(speed),
+                new RVP_BaseBullet.AimRot(xRot, yRot),
+                // 母包在实体初始化时会再次缩放高速火箭，传入其公开换算后的生成速度。
+                org.ywzj.rvp.weapon.physics.RVP_UnguidedBallisticMath.resolveSpawnContextMotion(
+                        weapon.data(), weapon.kind(), look.scale(speed)),
                 lockTarget, null, false, false, null,
                 RVP_ProjectileChunkLoadingPolicy.DEFAULT);
         RVP_ProjectileSpawnResult result = RVP_ProjectileSpawner.spawn(context);
         UUID entityId = result.spawned() && result.projectile() != null ? result.projectile().getUUID() : null;
+        if (entityId != null && weapon.data().hasHumanInTheLoop()
+                && result.projectile() instanceof org.ywzj.rvp.entity.projectile.RVP_MissileEntity missile
+                && missile.rvp$isHandheldView() && missile.getOwner() == owner && !owner.isPassenger()) {
+            // 与母包发射流程同序，先通知入镜。客户端会拒绝早于入镜包的远程区块窗口。
+            org.ywzj.rvp.server.hitl.RVP_HitlRemoteViewService.selectView(owner, entityId);
+            owner.stopUsingItem();
+            org.ywzj.rvp.network.RVP_Network.CHANNEL.send(
+                    net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> owner),
+                    org.ywzj.rvp.network.S2CEnterHitlView.of(missile.getId(), missile.rvp$getHitlControlMode(), true));
+        }
         return new SpawnOutcome(result.status(), entityId);
     }
 

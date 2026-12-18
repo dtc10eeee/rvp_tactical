@@ -63,7 +63,7 @@ dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
     // 前置保留为外部模组，仅编译/开发运行使用，发行包不内嵌上游
     implementation fg.deobf('libs:ywzj_vehicle-1.20.1:0.6.3-all')
-    implementation fg.deobf('libs:ywzj_rvp-1.20.1:0.1.3_0.6.3-all')
+    implementation fg.deobf('libs:ywzj_rvp-1.20.1:0.1.4_0.6.3-all')
     // 物品/实体渲染使用前置内嵌的同版 SBM（SlotModel 等）；仅编译期引用，运行由前置提供
     compileOnly fg.deobf('com.github.mcmodderanchor:simplebedrockmodel:2.6.0-forge-mc1.20.1')
     // SBM 烘焙模型 API 暴露 MAE 类型；仅编译期引用，运行由前置内嵌同版提供
