@@ -25,6 +25,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.ywzj.rvp.client.state.RVP_ClientHitlState;
 import org.ywzj.rvp.client.state.RVP_ClientIff;
 import org.ywzj.rvp.client.state.RVP_ClientProjectileRenderInterpolator;
 import org.ywzj.rvp.iff.api.RVP_EnumIffRelation;
@@ -89,6 +90,16 @@ public final class LauncherClientEvents {
     @SubscribeEvent
     public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
         ResourceLocation id = event.getOverlay().id();
+        // 电视制导接管镜头后，手持道具状态会清空。直接依赖视频会话，不依赖当前物品和开镜状态。
+        if (RVP_ClientHitlState.isActive()) {
+            LocalPlayer player = Minecraft.getInstance().player;
+            if (player != null && !player.isPassenger() && (id.equals(VanillaGuiOverlay.CROSSHAIR.id())
+                    || id.equals(VanillaGuiOverlay.HOTBAR.id())
+                    || id.equals(OVERLAY_SELECTED_ITEM_NAME) || id.equals(OVERLAY_ITEM_NAME))) {
+                event.setCanceled(true);
+            }
+            return;
+        }
         if (!LauncherClientState.isScopeActive()) {
             if (id.equals(VanillaGuiOverlay.CROSSHAIR.id()) && HipFireReticle.visible()) event.setCanceled(true);
             return;

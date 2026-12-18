@@ -52,6 +52,7 @@ public final class LauncherClientState {
     private static boolean reloading;
     private static long reloadStartNanos;
     private static int reloadTotalTicks;
+    private static boolean reloadSoundPending;
     private static AnimState state = AnimState.IDLE;
     private static long stateStartNanos;
     private static ResourceLocation holsterDefId;
@@ -103,6 +104,7 @@ public final class LauncherClientState {
 
     public static void reset() {
         releaseThermal();
+        JavelinLockSound.stop();
         pausedAt = pausedDuration = 0L;
         lastFireRequestNanos = 0;
         wasAttackDown = false;
@@ -154,6 +156,7 @@ public final class LauncherClientState {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
+            JavelinLockSound.stop();
             return;
         }
         if (mounted(player)) {
@@ -213,6 +216,15 @@ public final class LauncherClientState {
             } else if (reloading) {
                 state = AnimState.RELOAD;
                 scopeActive = false;
+                if (reloadSoundPending) {
+                    double duration = clipDuration(currentDefId, "reload", reloadTotalTicks / 20.0);
+                    double position = LauncherAnimationTime.sample(elapsedSeconds(reloadStartNanos, now),
+                            duration, false, reloadTotalTicks);
+                    if (position >= currentSpec.eventTime("reload_sound", 0.0)) {
+                        reloadSoundPending = false;
+                        playUiSound(player, soundKind(currentDefId), "reload", 1.0F, 1.0F);
+                    }
+                }
             } else if (using) {
                 if (state == AnimState.IDLE || state == AnimState.EQUIP || state == AnimState.HIP_FIRE || state == AnimState.AIM_OUT) {
                     startState(AnimState.AIM_IN, now);
@@ -266,6 +278,7 @@ public final class LauncherClientState {
         LauncherSeeker.Result previous = lockResult;
         previousIrScale = irBracketScale;
         updateLock(mc, player, using);
+        JavelinLockSound.tick(loaded && "javelin".equals(soundKind(currentDefId)) ? lockState : null);
         boolean continuous = previous.target() != null && previous.target() == lockResult.target()
                 && lockResult.progress() >= previous.progress();
         previousLockProgress = continuous ? previous.progress() : 0.0F;
@@ -430,11 +443,10 @@ public final class LauncherClientState {
         if (fireMode == null) {
             fireMode = currentSpec.defaultFireMode();
         }
-        if (fireMode == null) {
-            return;
-        }
-        RVPEquipmentAdapter.ResolvedWeapon weapon = RVPEquipmentAdapter.resolveWeapon(fireMode.weapon()).orElse(null);
+        RVPEquipmentAdapter.ResolvedWeapon weapon = fireMode == null ? null
+                : RVPEquipmentAdapter.resolveWeapon(fireMode.weapon()).orElse(null);
         if (weapon == null) {
+            lockState = null;
             lockResult = LauncherSeeker.Result.NONE;
             lockScreenValid = false;
             irBracketScale = 1.1F;
@@ -450,6 +462,7 @@ public final class LauncherClientState {
         }
         long now = animationNow();
         String kind = soundKind(currentDefId);
+        if ("javelin".equals(kind)) return;
         if (result.state() != null && !result.locked() && now >= nextSearchSoundNanos) {
             nextSearchSoundNanos = now + 500_000_000L;
             playUiSound(player, kind, "locking", 0.35F, 1.0F + result.progress() * 0.5F);
@@ -485,6 +498,7 @@ public final class LauncherClientState {
         }
         long now = animationNow();
         loaded = msg.loaded();
+        if (!loaded || msg.kind() == S2CLauncherState.Kind.MODE_CHANGED) JavelinLockSound.stop();
         if (msg.mode() != null && !msg.mode().isBlank() && currentSpec != null && currentSpec.mode(msg.mode()) != null) {
             mode = msg.mode();
         }
@@ -492,6 +506,7 @@ public final class LauncherClientState {
             case RELOAD_START -> {
                 reloading = true;
                 reloadStartNanos = now;
+                reloadSoundPending = currentSpec != null && currentSpec.eventTime("reload_sound", 0.0) > 0.0;
                 reloadTotalTicks = Math.max(1, msg.reloadTicks());
                 state = AnimState.RELOAD;
                 stateStartNanos = now;

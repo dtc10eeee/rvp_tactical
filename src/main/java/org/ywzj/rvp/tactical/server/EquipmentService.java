@@ -49,7 +49,8 @@ public final class EquipmentService {
         NO_BLOCK_TARGET,
         SPAWN_FAILED,
         NOT_SUPPORTED,
-        VEHICLE_PLACE_UNSUPPORTED
+        VEHICLE_PLACE_UNSUPPORTED,
+        FULL_HEALTH
     }
 
     public record UseResult(boolean consumed, @Nullable UUID entityId, @Nullable Failure failure,
@@ -68,7 +69,7 @@ public final class EquipmentService {
     }
 
     private record Ready(ServerLevel level, long gameTime, EquipmentDefinition definition,
-                         RVPEquipmentAdapter.ResolvedWeapon weapon, EquipmentStackData stackData) {}
+                         @Nullable RVPEquipmentAdapter.ResolvedWeapon weapon, EquipmentStackData stackData) {}
 
     /** 载具表面命中点与朝外法线（由载具真实 OBB 射线裁剪得到）。 */
     private record SurfaceHit(Vec3 position, Vec3 outwardNormal) {}
@@ -108,6 +109,12 @@ public final class EquipmentService {
         }
         Ready ready = preparation.ready();
         EquipmentDefinition definition = ready.definition();
+        if (definition.kind() == EquipmentKind.CONSUMABLE) {
+            return useConsumable(player, stack, ready);
+        }
+        if (definition.kind() == EquipmentKind.DEVICE) {
+            return useDevice(player, stack, ready);
+        }
         RVPEquipmentAdapter.SpawnOutcome outcome;
         if (definition.kind() == EquipmentKind.THROWABLE) {
             Vec3 look = player.getViewVector(1.0F).normalize();
@@ -162,9 +169,12 @@ public final class EquipmentService {
         }
         Ready ready = preparation.ready();
         EquipmentDefinition definition = ready.definition();
-        if (definition.kind() == EquipmentKind.THROWABLE) {
-            // C4 等投掷式：对着载具右键就是扔出去
+        if (definition.kind() == EquipmentKind.THROWABLE || definition.kind() == EquipmentKind.CONSUMABLE) {
+            // C4 等投掷式：对着载具右键就是扔出去；直接使用型按自身使用
             return useItem(player, stack);
+        }
+        if (definition.kind() == EquipmentKind.DEVICE) {
+            return fail(player, Failure.VEHICLE_PLACE_UNSUPPORTED, "message.rvp_gadget.vehicle_place_unsupported");
         }
         UseResult unsupported = checkVehicleStickable(player, ready);
         if (unsupported != null) {
@@ -293,6 +303,9 @@ public final class EquipmentService {
             return Preparation.fail(new UseResult(false, null, Failure.COOLDOWN, (int) remaining));
         }
         if (!definition.isNative()) {
+            if (definition.kind() == EquipmentKind.DEVICE || definition.kind() == EquipmentKind.CONSUMABLE) {
+                return Preparation.ok(new Ready(level, gameTime, definition, null, stackData));
+            }
             return Preparation.fail(fail(player, Failure.NOT_SUPPORTED, "message.rvp_gadget.not_supported"));
         }
         RVPEquipmentAdapter.ResolvedWeapon weapon =
@@ -301,6 +314,80 @@ public final class EquipmentService {
             return Preparation.fail(fail(player, Failure.UNSUPPORTED_WEAPON, "message.rvp_gadget.unsupported_weapon"));
         }
         return Preparation.ok(new Ready(level, gameTime, definition, weapon, stackData));
+    }
+
+    /** 自管放置设备：服务端射线选取方块面，生成 PlacedDeviceEntity（不产生 RVP 弹药实体，不能放载具上）。 */
+    private UseResult useDevice(ServerPlayer player, ItemStack stack, Ready ready) {
+        HitResult hit = player.pick(PLACE_REACH, 1.0F, false);
+        if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
+            return fail(player, Failure.NO_BLOCK_TARGET, "message.rvp_gadget.no_block_target");
+        }
+        Vec3i normal = blockHit.getDirection().getNormal();
+        Vec3 position = blockHit.getLocation().add(normal.getX() * 0.12D, normal.getY() * 0.12D, normal.getZ() * 0.12D);
+        float yRot = blockHit.getDirection().getAxis().isHorizontal()
+                ? blockHit.getDirection().toYRot() : player.getYRot();
+        org.ywzj.rvp.tactical.entity.PlacedDeviceEntity device =
+                org.ywzj.rvp.tactical.entity.PlacedDeviceEntity.create(
+                        ready.level(), ready.definition().id(), player, position, yRot);
+        if (!ready.level().addFreshEntity(device)) {
+            return fail(player, Failure.SPAWN_FAILED, "message.rvp_gadget.spawn_failed");
+        }
+        return completeSimple(player, stack, ready, device.getUUID());
+    }
+
+    /** 直接使用型消耗品（如直接使用型医疗包）：立即治疗自身并消耗物品。 */
+    private UseResult useConsumable(ServerPlayer player, ItemStack stack, Ready ready) {
+        var medical = findMedical(ready.definition());
+        if (medical == null) {
+            return fail(player, Failure.NOT_SUPPORTED, "message.rvp_gadget.not_supported");
+        }
+        if (player.getHealth() >= player.getMaxHealth()) {
+            return fail(player, Failure.FULL_HEALTH, "message.rvp_gadget.health_full");
+        }
+        float before = player.getHealth();
+        player.heal((float) medical.healAmount());
+        float healed = player.getHealth() - before;
+        ready.level().sendParticles(net.minecraft.core.particles.ParticleTypes.HEART,
+                player.getX(), player.getY() + 1.0D, player.getZ(), 6, 0.25D, 0.35D, 0.25D, 0.02D);
+        player.playNotifySound(net.minecraft.sounds.SoundEvent.createVariableRangeEvent(
+                new ResourceLocation("minecraft", "entity.experience_orb.pickup")),
+                net.minecraft.sounds.SoundSource.PLAYERS, 0.7F, 1.3F);
+        player.displayClientMessage(Component.translatable("message.rvp_gadget.medkit_used", Math.round(healed)), true);
+        return completeSimple(player, stack, ready, null);
+    }
+
+    @Nullable
+    private static org.ywzj.rvp.tactical.data.EquipmentComponent.Medical findMedical(EquipmentDefinition definition) {
+        for (var component : definition.components()) {
+            if (component instanceof org.ywzj.rvp.tactical.data.EquipmentComponent.Medical medical) {
+                return medical;
+            }
+        }
+        return null;
+    }
+
+    /** 自管设备/消耗品收尾：扣物（创造不扣）、记冷却、写关联并提示。 */
+    private UseResult completeSimple(ServerPlayer player, ItemStack stack, Ready ready,
+                                     @Nullable UUID entityId) {
+        EquipmentStackData stackData = ready.stackData();
+        if (stackData.isPreview()) {
+            stackData = new EquipmentStackData(stackData.definition(), UUID.randomUUID(), 1);
+            EquipmentStackData.write(stack, stackData);
+        }
+        if (!player.getAbilities().instabuild) {
+            stack.shrink(1);
+        }
+        cooldown.mark(player.getUUID(), ready.definition().id(), ready.gameTime(), ready.definition().cooldownTicks());
+        cooldown.prune(ready.gameTime());
+        if (entityId != null) {
+            ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(),
+                    ready.definition().id(), stackData.instance(), entityId,
+                    ready.level().dimension().location(), ready.gameTime()));
+        }
+        player.displayClientMessage(Component.translatable(
+                ready.definition().kind() == EquipmentKind.CONSUMABLE
+                        ? "message.rvp_gadget.used" : "message.rvp_gadget.deployed"), true);
+        return new UseResult(true, entityId, null, 0);
     }
 
     /** 公共收尾：只在 SPAWNED 时扣物（创造不扣）、记冷却、写关联并提示。 */

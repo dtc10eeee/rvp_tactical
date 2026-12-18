@@ -9,7 +9,7 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 public final class TacticalNetwork {
 
     /** 新增腰射动作与回执，旧客户端无法解码，要求两端使用相同协议。 */
-    private static final String PROTOCOL = "2";
+    private static final String PROTOCOL = "3";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)
@@ -54,6 +54,11 @@ public final class TacticalNetwork {
                 .encoder(S2CLauncherCatalog::encode)
                 .decoder(S2CLauncherCatalog::decode)
                 .consumerMainThread(S2CLauncherCatalog::handle)
+                .add();
+        CHANNEL.messageBuilder(S2CCounterBatteryMarkers.class, 6, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CCounterBatteryMarkers::encode)
+                .decoder(S2CCounterBatteryMarkers::decode)
+                .consumerMainThread(S2CCounterBatteryMarkers::handle)
                 .add();
     }
 }

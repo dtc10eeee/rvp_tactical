@@ -28,7 +28,7 @@ final class LauncherCodec {
     private static final Set<String> BACKBLAST_KEYS = Set.of("enabled", "length", "damage", "particle_count");
     private static final Set<String> ANIM_KEYS = Set.of("clips", "events");
     private static final Set<String> CLIP_KEYS = Set.of("idle", "equip", "aim_in", "aim_out", "fire", "reload", "holster");
-    private static final Set<String> EVENT_KEYS = Set.of("scope_ready", "launch", "reload_insert", "reload_complete");
+    private static final Set<String> EVENT_KEYS = Set.of("scope_ready", "launch", "reload_sound", "reload_insert", "reload_complete");
     private static final Set<String> UI_KEYS = Set.of("scope", "lock", "contacts");
     private static final Set<String> SCOPE_KEYS = Set.of("layout", "day", "overlay");
     private static final Set<String> CONTACTS_KEYS = Set.of("range");

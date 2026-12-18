@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "consumable",
+  "cooldown_ticks": 20,
+  "components": [
+    {
+      "type": "medical",
+      "id": "heal",
+      "heal_amount": 6.0
+    }
+  ]
+}

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/g84_front14",
+  "model": "rvp_gadget:launcher/g84_closed15",
   "texture": "rvp_gadget:textures/equipment/g84.png",
   "icon": "rvp_gadget:textures/item/g84.png",
   "animations": "rvp_gadget:launcher/g84_hold14",

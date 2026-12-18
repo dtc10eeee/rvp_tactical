@@ -2,7 +2,7 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/sraw",
+  "model": "rvp_gadget:launcher/sraw_tri15",
   "texture": "rvp_gadget:textures/equipment/sraw.png",
   "icon": "rvp_gadget:textures/item/sraw.png",
   "animations": "rvp_gadget:launcher/sraw_hold14",

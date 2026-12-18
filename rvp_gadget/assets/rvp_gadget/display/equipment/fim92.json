@@ -2,7 +2,7 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/fim92_hinge",
+  "model": "rvp_gadget:launcher/fim92_hinge_tri15",
   "texture": "rvp_gadget:textures/equipment/fim92.png",
   "icon": "rvp_gadget:textures/item/fim92_field.png",
   "animations": "rvp_gadget:launcher/fim92_hold14",

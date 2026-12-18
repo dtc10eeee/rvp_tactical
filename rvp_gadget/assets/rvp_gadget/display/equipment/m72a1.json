@@ -2,7 +2,7 @@
   "schema_version": 1,
   "type": "rvp_gadget:equipment",
   "bedrock_backend": "rvp",
-  "model": "rvp_gadget:launcher/m72a1",
+  "model": "rvp_gadget:launcher/m72a1_clean15",
   "texture": "rvp_gadget:textures/equipment/m72a1.png",
   "icon": "rvp_gadget:textures/item/m72a1.png",
   "animations": "rvp_gadget:launcher/m72a1_hold14",

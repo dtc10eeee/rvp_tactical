@@ -2,6 +2,7 @@ package org.ywzj.rvp.tactical;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.google.gson.JsonArray;
@@ -162,6 +163,42 @@ class ProjectContentPackTest {
         assertFalse(weapon.getAsJsonObject("fuse_data").has("entity_collision_safe_tick"));
         JsonObject tactical = weapon.getAsJsonObject("tactical_data");
         assertEquals(false, tactical.get("remote_detonatable").getAsBoolean(), "地雷不受遥控起爆器控制");
+    }
+
+    @Test
+    void selfManagedDeviceContentValid() throws IOException {
+        for (String name : List.of("sentry_gun", "motion_sensor", "placed_aps", "medkit_placed",
+                "counter_battery_radar")) {
+            var definition = org.ywzj.rvp.tactical.data.EquipmentCodec.decode(name + ".json",
+                    new ResourceLocation("rvp_gadget:" + name), read("data/rvp_gadget/equipment/" + name + ".json"));
+            assertEquals(EquipmentKind.DEVICE, definition.kind());
+            assertFalse(definition.isNative(), "自管设备不能作为 RVP 弹药实体");
+            assertTrue(definition.lifetimeTicks() != null);
+            assertTrue(definition.components().stream().anyMatch(
+                    org.ywzj.rvp.tactical.data.EquipmentComponent::isBehavior));
+            var decoded = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("re-encoded", definition.id(),
+                    org.ywzj.rvp.tactical.data.EquipmentCodec.encode(definition).toString());
+            assertEquals(definition.components().size(), decoded.components().size());
+            assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/display/equipment/" + name + ".json")));
+            assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/textures/item/" + name + ".png")));
+        }
+        var direct = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("medkit_direct.json",
+                new ResourceLocation("rvp_gadget:medkit_direct"), read("data/rvp_gadget/equipment/medkit_direct.json"));
+        assertEquals(EquipmentKind.CONSUMABLE, direct.kind());
+        assertNull(direct.lifetimeTicks());
+        assertEquals(1, direct.components().size());
+        var medical = (org.ywzj.rvp.tactical.data.EquipmentComponent.Medical) direct.components().get(0);
+        assertEquals(6.0D, medical.healAmount());
+        var radarDef = org.ywzj.rvp.tactical.data.EquipmentCodec.decode("counter_battery_radar.json",
+                new ResourceLocation("rvp_gadget:counter_battery_radar"),
+                read("data/rvp_gadget/equipment/counter_battery_radar.json"));
+        var radar = (org.ywzj.rvp.tactical.data.EquipmentComponent.CounterBatteryRadar)
+                radarDef.components().get(0);
+        assertEquals(5.0D, radar.minAltitude());
+        assertEquals(25.0D, radar.minCaliber());
+        assertEquals(100, radar.markDurationTicks());
+        assertEquals(140, radar.cooldownTicks());
+        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/device_placeholder.json")));
     }
 
     @Test

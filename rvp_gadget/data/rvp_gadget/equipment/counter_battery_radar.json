@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "kind": "device",
+  "cooldown_ticks": 20,
+  "lifetime_ticks": 12000,
+  "components": [
+    {
+      "type": "counter_battery_radar",
+      "id": "radar",
+      "range": 128.0,
+      "min_altitude": 5.0,
+      "min_caliber": 25.0,
+      "mark_duration_ticks": 100,
+      "cooldown_ticks": 140
+    },
+    {
+      "type": "recover",
+      "id": "recover",
+      "access": "owner"
+    }
+  ]
+}

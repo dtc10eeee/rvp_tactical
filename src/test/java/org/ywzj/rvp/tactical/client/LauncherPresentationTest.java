@@ -152,8 +152,8 @@ class LauncherPresentationTest {
                     var copy = model.deepCopy();
                     ScopeLensMesh.prepare(model);
                     assertEquals(copy, model);
-                    assertEquals(53, faces(bone(model, ScopeLensMesh.GLASS)).size());
-                    assertEquals(124, faces(bone(model, "scope")).size());
+                    assertEquals(98, faces(bone(model, ScopeLensMesh.GLASS)).size());
+                    assertEquals(230, faces(bone(model, "scope")).size());
                     var hinge = bones.getAsJsonObject(ScopeLensMesh.GLASS).getAsJsonObject("rotation");
                     assertEquals(88, sample(hinge, 2.6 * rate).y, .01);
                     assertEquals(0, sample(hinge, 4.7 * rate).y, .01);
@@ -591,6 +591,115 @@ class LauncherPresentationTest {
         for (int i = 0; i < pack.size(); i++) assertFalse(fixed.contains(vector(pack, i)));
         for (String id : List.of("hvm2", "sraw", "g84")) {
             assertTrue(bone(equippedModel(id), "scope").getAsJsonArray("pivot").get(0).getAsDouble() < 0);
+        }
+    }
+
+    @Test
+    void javelinUsesShooterToneAndOnlyDelaysItsOwnReload() throws Exception {
+        var sounds = read(ASSETS + "sounds.json");
+        assertEquals("rvp_gadget:launcher/mchr_lockon", sounds.getAsJsonObject("launcher_javelin_locking")
+                .getAsJsonArray("sounds").get(0).getAsString());
+        assertFalse(sounds.has("launcher_javelin_locked"));
+        for (var id : List.of("javelin", "hvm2", "fim92", "pzf3", "m72a1", "sraw", "g84")) {
+            String asset = id.equals("javelin") ? "mchr_fim92_reload" : id + "_field_reload";
+            assertEquals("rvp_gadget:launcher/" + asset, sounds.getAsJsonObject("launcher_" + id + "_reload")
+                    .getAsJsonArray("sounds").get(0).getAsString());
+            var data = read("data/rvp_gadget/equipment/" + id + ".json").getAsJsonObject("launcher");
+            var spec = EquipmentCodec.decodeLauncher(id, data.toString());
+            double time = spec.eventTime("reload_sound", 0);
+            if (id.equals("javelin")) {
+                double duration = equippedClips(id).getAsJsonObject("animation.javelin.reload")
+                        .get("animation_length").getAsDouble();
+                assertEquals(1.0, time * spec.reloadTicks() / 20 / duration, .001);
+            } else assertEquals(0, time);
+        }
+    }
+
+    @Test
+    void javelinSearchAcceleratesThenStartsOneLoopPerLock() {
+        var cadence = new JavelinLockSound.Cadence();
+        assertTrue(cadence.advance(7, 1, 40, false));
+        for (int t = 2; t <= 7; t++) assertFalse(cadence.advance(7, t, 40, false));
+        assertTrue(cadence.advance(7, 8, 40, false));
+        assertTrue(cadence.advance(9, 35, 40, false));
+        assertFalse(cadence.advance(9, 36, 40, false));
+        assertFalse(cadence.advance(9, 37, 40, false));
+        assertTrue(cadence.advance(9, 38, 40, false));
+        assertTrue(cadence.advance(9, 40, 40, true));
+        assertFalse(cadence.advance(9, 40, 40, true));
+        cadence.reset();
+        assertTrue(cadence.advance(9, 1, 40, false));
+    }
+
+    @Test
+    void g84BodyKeepsSourceTopologyAndConsistentWinding() throws Exception {
+        var triangles = faces(bone(equippedModel("g84"), "body"));
+        assertEquals(6455 * 2 + 806, triangles.size());
+        record Edge(int a, int b) {}
+        var edges = new java.util.HashSet<Edge>();
+        for (var polygon : triangles) {
+            var face = polygon.getAsJsonArray();
+            assertEquals(face.get(0), face.get(3));
+            for (int i = 0; i < 3; i++) {
+                int a = face.get(i).getAsJsonArray().get(0).getAsInt();
+                int b = face.get((i + 1) % 3).getAsJsonArray().get(0).getAsInt();
+                assertTrue(edges.add(new Edge(a, b)), () -> "Repeated directed edge " + a + " -> " + b);
+            }
+        }
+        assertEquals(1688, edges.stream().filter(e -> !edges.contains(new Edge(e.b(), e.a()))).count());
+    }
+
+    @Test
+    void m72BodyHasNoFloatingSlatsAboveTheTube() throws Exception {
+        var points = bone(equippedModel("m72a1"), "body").getAsJsonObject("poly_mesh").getAsJsonArray("positions");
+        for (int i = 0; i < points.size(); i++) {
+            var v = vector(points, i);
+            assertFalse(Math.abs(Math.abs(v.x) - .32) < .0001 && v.y >= 2.56 && v.y <= 2.607
+                    && (v.z < -.86 && v.z >= -.94 || v.z >= 8.46 && v.z <= 8.535 || v.z >= 11.9 && v.z <= 11.975));
+        }
+    }
+
+    @Test
+    void everyDisplayMeshUsesOnlyNondegenerateTriangles() throws Exception {
+        var models = new java.util.HashSet<String>();
+        try (var displays = Files.walk(PACK.resolve(ASSETS + "display"))) {
+            for (Path path : displays.filter(p -> p.toString().endsWith(".json")).toList()) {
+                var display = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                if (!display.has("model")) continue;
+                String model = display.get("model").getAsString();
+                if (model.startsWith("rvp_gadget:")) models.add(model.substring("rvp_gadget:".length()));
+            }
+        }
+        assertFalse(models.isEmpty());
+        for (String model : models) {
+            var file = read(ASSETS + "models/bedrock/" + model + ".json");
+            int count = 0;
+            for (var geo : file.getAsJsonArray("minecraft:geometry")) {
+                for (var value : geo.getAsJsonObject().getAsJsonArray("bones")) {
+                    var bone = value.getAsJsonObject();
+                    String part = model + "/" + bone.get("name").getAsString();
+                    assertTrue(!bone.has("cubes") || bone.getAsJsonArray("cubes").isEmpty(), part);
+                    if (!bone.has("poly_mesh")) continue;
+                    var mesh = bone.getAsJsonObject("poly_mesh");
+                    var vertices = mesh.getAsJsonArray("positions");
+                    var seen = new java.util.HashSet<List<Integer>>();
+                    for (var polygon : faces(bone)) {
+                        var face = polygon.getAsJsonArray();
+                        assertTrue(face.size() == 3 || face.size() == 4 && face.get(0).equals(face.get(3)), part);
+                        int a = face.get(0).getAsJsonArray().get(0).getAsInt();
+                        int b = face.get(1).getAsJsonArray().get(0).getAsInt();
+                        int c = face.get(2).getAsJsonArray().get(0).getAsInt();
+                        var origin = vector(vertices, a);
+                        assertTrue(vector(vertices, b).sub(origin).cross(vector(vertices, c).sub(origin))
+                                .lengthSquared() > 1e-18, part);
+                        // 允许双面薄片，拒绝同向重复面。循环移位不改变绕序。
+                        assertTrue(seen.add(a < b && a < c ? List.of(a, b, c)
+                                : b < c ? List.of(b, c, a) : List.of(c, a, b)), part);
+                        count++;
+                    }
+                }
+            }
+            assertTrue(count > 0, model);
         }
     }
 }

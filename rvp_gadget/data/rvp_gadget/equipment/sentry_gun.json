@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "device",
+  "cooldown_ticks": 20,
+  "lifetime_ticks": 12000,
+  "components": [
+    {
+      "type": "sentry_gun",
+      "id": "gun",
+      "range": 24.0,
+      "fire_interval_ticks": 10,
+      "damage": 6.0,
+      "min_range": 2.0,
+      "target_living": true,
+      "target_vehicles": true,
+      "require_line_of_sight": true
+    },
+    {
+      "type": "recover",
+      "id": "recover",
+      "access": "owner"
+    }
+  ]
+}

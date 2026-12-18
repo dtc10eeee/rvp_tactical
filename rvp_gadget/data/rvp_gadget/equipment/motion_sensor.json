@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "kind": "device",
+  "cooldown_ticks": 20,
+  "lifetime_ticks": 12000,
+  "components": [
+    {
+      "type": "motion_sensor",
+      "id": "sensor",
+      "range": 16.0,
+      "scan_interval_ticks": 10,
+      "min_speed": 0.08,
+      "detect_living": true,
+      "detect_vehicles": true,
+      "hostile_only": true,
+      "alert_cooldown_ticks": 20
+    }
+  ]
+}

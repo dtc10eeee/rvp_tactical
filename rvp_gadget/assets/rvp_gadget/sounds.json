@@ -56,19 +56,13 @@
   "launcher_javelin_reload": {
     "subtitle": "subtitles.rvp_gadget.launcher_javelin_reload",
     "sounds": [
-      "rvp_gadget:launcher/javelin_field_reload"
+      "rvp_gadget:launcher/mchr_fim92_reload"
     ]
   },
   "launcher_javelin_locking": {
     "subtitle": "subtitles.rvp_gadget.launcher_javelin_locking",
     "sounds": [
       "rvp_gadget:launcher/mchr_lockon"
-    ]
-  },
-  "launcher_javelin_locked": {
-    "subtitle": "subtitles.rvp_gadget.launcher_javelin_locked",
-    "sounds": [
-      "rvp_gadget:launcher/mchr_locked"
     ]
   },
   "launcher_hvm2_fire_1p": {

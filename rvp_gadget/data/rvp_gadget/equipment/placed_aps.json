@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "kind": "device",
+  "cooldown_ticks": 20,
+  "lifetime_ticks": 12000,
+  "components": [
+    {
+      "type": "placed_aps",
+      "id": "aps",
+      "detect_radius": 7.0,
+      "intercept_radius": 4.5,
+      "cooldown_ticks": 20,
+      "ammo_max": 4,
+      "reload_ticks": 120,
+      "approach_angle_deg": 75.0
+    },
+    {
+      "type": "recover",
+      "id": "recover",
+      "access": "owner"
+    }
+  ]
+}

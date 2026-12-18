@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "type": "rvp_gadget:equipment",
+  "bedrock_backend": "rvp",
+  "model": "rvp_gadget:equipment/device_placeholder",
+  "texture": "rvp_gadget:textures/equipment/blank.png",
+  "icon": "rvp_gadget:textures/item/placed_aps.png",
+  "transforms": {
+    "ground": {
+      "scale": [
+        0.5,
+        0.5,
+        0.5
+      ]
+    },
+    "first_person_left_hand": {
+      "scale": [
+        0.2,
+        0.2,
+        0.2
+      ]
+    },
+    "first_person_right_hand": {
+      "scale": [
+        0.2,
+        0.2,
+        0.2
+      ]
+    },
+    "third_person_left_hand": {
+      "scale": [
+        0.2,
+        0.2,
+        0.2
+      ]
+    },
+    "third_person_right_hand": {
+      "scale": [
+        0.2,
+        0.2,
+        0.2
+      ]
+    }
+  }
+}

@@ -208,7 +208,10 @@ public final class LauncherService {
         String mode = LauncherStackData.getMode(held.stack(), spec);
         broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_START, player.getId(),
                 held.definition().id(), false, mode, ticks));
-        playSound(player, soundKind(held.definition().id()), "reload", 1.0F, 1.0F);
+        // 有延迟音效的动画由持有人在指定帧播放。其余维持原有的即时通知。
+        if (spec.eventTime("reload_sound", 0.0) <= 0.0) {
+            playSound(player, soundKind(held.definition().id()), "reload", 1.0F, 1.0F);
+        }
     }
 
     private void handleSwitchMode(ServerPlayer player) {

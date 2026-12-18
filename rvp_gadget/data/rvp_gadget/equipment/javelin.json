@@ -63,6 +63,7 @@
       "events": {
         "scope_ready": 0.3864,
         "launch": 0.05,
+        "reload_sound": 0.59333,
         "reload_insert": 1.7444,
         "reload_complete": 6.0
       }

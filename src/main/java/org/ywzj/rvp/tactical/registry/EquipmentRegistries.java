@@ -4,6 +4,8 @@ import java.util.Comparator;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -13,6 +15,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.RegistryObject;
 import org.ywzj.vehicle.all.AllItems;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+import org.ywzj.rvp.tactical.entity.PlacedDeviceEntity;
 import org.ywzj.rvp.tactical.item.EquipmentItem;
 import org.ywzj.rvp.tactical.item.EquipmentStackData;
 import org.ywzj.rvp.tactical.item.RemoteDetonatorItem;
@@ -24,6 +27,14 @@ public final class EquipmentRegistries {
             DeferredRegister.create(ForgeRegistries.ITEMS, TacticalEquipmentMod.MOD_ID);
     public static final DeferredRegister<CreativeModeTab> TABS =
             DeferredRegister.create(Registries.CREATIVE_MODE_TAB, TacticalEquipmentMod.MOD_ID);
+    public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
+            DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, TacticalEquipmentMod.MOD_ID);
+
+    /** 自管放置设备实体（哨戒机枪/运动传感器/放置型 APS/医疗包/反炮兵雷达站）。 */
+    public static final RegistryObject<EntityType<PlacedDeviceEntity>> PLACED_DEVICE = ENTITY_TYPES.register(
+            "placed_device", () -> EntityType.Builder.<PlacedDeviceEntity>of(PlacedDeviceEntity::new, MobCategory.MISC)
+                    .sized(0.8F, 0.8F).clientTrackingRange(8).updateInterval(10)
+                    .build(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "placed_device").toString()));
 
     /** 通用道具物品：定义 ID 存在物品栈 NBT，物品不按配置逐个注册。 */
     public static final RegistryObject<Item> EQUIPMENT = ITEMS.register("equipment",
@@ -86,5 +97,6 @@ public final class EquipmentRegistries {
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         TABS.register(modBus);
+        ENTITY_TYPES.register(modBus);
     }
 }

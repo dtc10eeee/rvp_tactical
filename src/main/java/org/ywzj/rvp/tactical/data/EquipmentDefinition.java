@@ -29,20 +29,32 @@ public record EquipmentDefinition(
         Objects.requireNonNull(kind, "kind");
         components = components == null ? List.of() : List.copyOf(components);
         boolean nativeRef = rvpWeapon != null;
+        boolean selfManagedKind = kind == EquipmentKind.DEVICE || kind == EquipmentKind.CONSUMABLE;
         if (nativeRef != components.isEmpty()) {
             throw new IllegalArgumentException("原生引用与自管组件必须二选一");
+        }
+        if (selfManagedKind && nativeRef) {
+            throw new IllegalArgumentException("自管设备/消耗品不得引用 RVP 武器");
         }
         if (nativeRef && lifetimeTicks != null) {
             throw new IllegalArgumentException("原生引用不得携带 lifetime_ticks");
         }
-        if (!nativeRef && lifetimeTicks == null) {
+        if (!nativeRef && lifetimeTicks == null && kind != EquipmentKind.CONSUMABLE) {
             throw new IllegalArgumentException("自管设备必须携带 lifetime_ticks");
         }
         if (kind == EquipmentKind.THROWABLE && throwSpec == null) {
             throw new IllegalArgumentException("投掷式必须携带 throw");
         }
-        if (kind == EquipmentKind.PLACEABLE && throwSpec != null) {
-            throw new IllegalArgumentException("放置式禁止 throw");
+        if ((kind == EquipmentKind.PLACEABLE || kind == EquipmentKind.LAUNCHER || selfManagedKind)
+                && throwSpec != null) {
+            throw new IllegalArgumentException("该入口类型禁止 throw");
+        }
+        if (kind == EquipmentKind.DEVICE && components.stream().noneMatch(EquipmentComponent::isBehavior)) {
+            throw new IllegalArgumentException("放置设备必须至少包含一个行为组件");
+        }
+        if (kind == EquipmentKind.CONSUMABLE && components.stream()
+                .noneMatch(component -> component instanceof EquipmentComponent.Medical)) {
+            throw new IllegalArgumentException("直接使用型消耗品必须包含 medical 组件");
         }
         if (kind == EquipmentKind.LAUNCHER) {
             if (!nativeRef || launcher == null) {

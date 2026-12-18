@@ -26,6 +26,18 @@ public final class EquipmentCodec {
     private static final Set<String> RECOVER_KEYS = Set.of("type", "id", "access");
     private static final Set<String> RESPAWN_KEYS =
             Set.of("type", "id", "audience", "uses", "survive_owner_death");
+    private static final Set<String> SENTRY_KEYS = Set.of(
+            "type", "id", "range", "fire_interval_ticks", "damage", "min_range",
+            "target_living", "target_vehicles", "require_line_of_sight");
+    private static final Set<String> MOTION_KEYS = Set.of(
+            "type", "id", "range", "scan_interval_ticks", "min_speed",
+            "detect_living", "detect_vehicles", "hostile_only", "alert_cooldown_ticks");
+    private static final Set<String> APS_KEYS = Set.of(
+            "type", "id", "detect_radius", "intercept_radius", "cooldown_ticks",
+            "ammo_max", "reload_ticks", "approach_angle_deg");
+    private static final Set<String> MEDICAL_KEYS = Set.of("type", "id", "heal_amount", "uses", "reuse_cooldown_ticks");
+    private static final Set<String> RADAR_KEYS = Set.of(
+            "type", "id", "range", "min_altitude", "min_caliber", "mark_duration_ticks", "cooldown_ticks");
 
     private EquipmentCodec() {}
 
@@ -82,12 +94,16 @@ public final class EquipmentCodec {
 
     private static EquipmentDefinition decodeManaged(String origin, ResourceLocation id, String basePath, JsonObject obj) {
         JsonAccess.requireOnlyKeys(origin, basePath, obj, MANAGED_KEYS);
-        JsonAccess.requirePresent(origin, basePath, obj,
-                "schema_version", "kind", "cooldown_ticks", "lifetime_ticks", "components");
+        JsonAccess.requirePresent(origin, basePath, obj, "schema_version", "kind", "cooldown_ticks", "components");
         JsonAccess.requireSchemaVersion(origin, basePath, obj);
         EquipmentKind kind = requireKind(origin, basePath, obj);
         int cooldown = JsonAccess.requireInt(origin, basePath, obj, "cooldown_ticks", 0, 12000);
-        int lifetime = JsonAccess.requireInt(origin, basePath, obj, "lifetime_ticks", 1, 72000);
+        Integer lifetime = null;
+        if (obj.has("lifetime_ticks")) {
+            lifetime = JsonAccess.requireInt(origin, basePath, obj, "lifetime_ticks", 1, 72000);
+        } else if (kind != EquipmentKind.CONSUMABLE) {
+            JsonAccess.fail(origin, JsonAccess.child(basePath, "lifetime_ticks"), "缺少必填字段 lifetime_ticks");
+        }
         ThrowSpec throwSpec = obj.has("throw")
                 ? decodeThrow(origin, JsonAccess.child(basePath, "throw"), obj.get("throw"))
                 : null;
@@ -97,8 +113,9 @@ public final class EquipmentCodec {
         JsonArray array = JsonAccess.requireArray(origin, componentsPath,
                 JsonAccess.requireField(origin, basePath, obj, "components"));
         int size = array.size();
-        if (size < 1 || size > 2) {
-            JsonAccess.fail(origin, componentsPath, "components 数量必须在 1..2");
+        int maxComponents = kind == EquipmentKind.DEVICE ? 4 : 2;
+        if (size < 1 || size > maxComponents) {
+            JsonAccess.fail(origin, componentsPath, "components 数量必须在 1.." + maxComponents);
         }
         List<EquipmentComponent> components = new ArrayList<>(size);
         Set<String> ids = new HashSet<>();
@@ -117,8 +134,30 @@ public final class EquipmentCodec {
             }
             components.add(component);
         }
-        if (pulseCount != 1) {
-            JsonAccess.fail(origin, componentsPath, "components 必须且只能包含一个 pulse");
+        switch (kind) {
+            case THROWABLE -> {
+                if (components.size() != 1 || !(components.get(0) instanceof EquipmentComponent.Pulse)) {
+                    JsonAccess.fail(origin, componentsPath, "投掷式自管设备只允许一个 pulse 组件");
+                }
+            }
+            case DEVICE -> {
+                if (pulseCount > 1) {
+                    JsonAccess.fail(origin, componentsPath, "components 最多包含一个 pulse");
+                }
+                if (components.stream().noneMatch(EquipmentComponent::isBehavior)) {
+                    JsonAccess.fail(origin, componentsPath, "放置设备必须至少包含一个行为组件");
+                }
+            }
+            case CONSUMABLE -> {
+                if (components.size() != 1 || !(components.get(0) instanceof EquipmentComponent.Medical)) {
+                    JsonAccess.fail(origin, componentsPath, "直接使用型消耗品只允许一个 medical 组件");
+                }
+            }
+            default -> {
+                if (pulseCount != 1) {
+                    JsonAccess.fail(origin, componentsPath, "components 必须且只能包含一个 pulse");
+                }
+            }
         }
         ResourceLocation structureModel = obj.has("structure_model")
                 ? JsonAccess.requireId(origin, basePath, obj, "structure_model")
@@ -130,7 +169,8 @@ public final class EquipmentCodec {
         String raw = JsonAccess.requireString(origin, basePath, obj, "kind");
         EquipmentKind kind = EquipmentKind.fromJson(raw);
         if (kind == null) {
-            JsonAccess.fail(origin, JsonAccess.child(basePath, "kind"), "kind 必须是 throwable、placeable 或 launcher: " + raw);
+            JsonAccess.fail(origin, JsonAccess.child(basePath, "kind"),
+                    "kind 必须是 throwable、placeable、launcher、device 或 consumable: " + raw);
         }
         return kind;
     }
@@ -153,6 +193,29 @@ public final class EquipmentCodec {
                 JsonAccess.requireField(origin, path, obj, "speed_blocks_per_tick"), 0.0, true, 16.0);
         boolean inherit = JsonAccess.requireBoolean(origin, path, obj, "inherit_motion");
         return new ThrowSpec(speed, inherit);
+    }
+
+    private static double optionalDouble(String origin, String path, JsonObject obj, String key,
+                                         double min, double max, double def) {
+        if (!obj.has(key)) {
+            return def;
+        }
+        return JsonAccess.requireDoubleValue(origin, JsonAccess.child(path, key), obj.get(key), min, false, max);
+    }
+
+    private static int optionalInt(String origin, String path, JsonObject obj, String key,
+                                   int min, int max, int def) {
+        if (!obj.has(key)) {
+            return def;
+        }
+        return JsonAccess.requireInt(origin, path, obj, key, min, max);
+    }
+
+    private static boolean optionalBoolean(String origin, String path, JsonObject obj, String key, boolean def) {
+        if (!obj.has(key)) {
+            return def;
+        }
+        return JsonAccess.requireBoolean(origin, path, obj, key);
     }
 
     private static EquipmentComponent decodeComponent(String origin, String path, JsonElement element) {
@@ -197,6 +260,74 @@ public final class EquipmentCodec {
                 boolean survive = JsonAccess.requireBoolean(origin, path, obj, "survive_owner_death");
                 return new EquipmentComponent.RespawnPoint(id, audience, uses, survive);
             }
+            // 以下行为组件在下方统一解码
+            case "sentry_gun" -> {
+                JsonAccess.requireOnlyKeys(origin, path, obj, SENTRY_KEYS);
+                JsonAccess.requirePresent(origin, path, obj, "type", "id");
+                String id = JsonAccess.requirePartId(origin, path, obj, "id");
+                double range = optionalDouble(origin, path, obj, "range", 1.0, 256.0, 24.0);
+                int interval = optionalInt(origin, path, obj, "fire_interval_ticks", 1, 1200, 10);
+                double damage = optionalDouble(origin, path, obj, "damage", 0.0, 10000.0, 6.0);
+                double minRange = optionalDouble(origin, path, obj, "min_range", 0.0, 256.0, 0.0);
+                boolean living = optionalBoolean(origin, path, obj, "target_living", true);
+                boolean vehicles = optionalBoolean(origin, path, obj, "target_vehicles", true);
+                boolean los = optionalBoolean(origin, path, obj, "require_line_of_sight", true);
+                if (minRange >= range) {
+                    JsonAccess.fail(origin, JsonAccess.child(path, "min_range"), "min_range 必须小于 range");
+                }
+                return new EquipmentComponent.SentryGun(id, range, interval, damage, minRange, living, vehicles, los);
+            }
+            case "motion_sensor" -> {
+                JsonAccess.requireOnlyKeys(origin, path, obj, MOTION_KEYS);
+                JsonAccess.requirePresent(origin, path, obj, "type", "id");
+                String id = JsonAccess.requirePartId(origin, path, obj, "id");
+                double range = optionalDouble(origin, path, obj, "range", 1.0, 256.0, 12.0);
+                int interval = optionalInt(origin, path, obj, "scan_interval_ticks", 1, 1200, 10);
+                double minSpeed = optionalDouble(origin, path, obj, "min_speed", 0.0, 16.0, 0.08);
+                boolean living = optionalBoolean(origin, path, obj, "detect_living", true);
+                boolean vehicles = optionalBoolean(origin, path, obj, "detect_vehicles", true);
+                boolean hostileOnly = optionalBoolean(origin, path, obj, "hostile_only", true);
+                int alertCooldown = optionalInt(origin, path, obj, "alert_cooldown_ticks", 0, 1200, 20);
+                return new EquipmentComponent.MotionSensor(id, range, interval, minSpeed, living, vehicles,
+                        hostileOnly, alertCooldown);
+            }
+            case "placed_aps" -> {
+                JsonAccess.requireOnlyKeys(origin, path, obj, APS_KEYS);
+                JsonAccess.requirePresent(origin, path, obj, "type", "id");
+                String id = JsonAccess.requirePartId(origin, path, obj, "id");
+                double detectRadius = optionalDouble(origin, path, obj, "detect_radius", 0.5, 64.0, 6.0);
+                double interceptRadius = optionalDouble(origin, path, obj, "intercept_radius", 0.5, 64.0, 4.0);
+                int cooldown = optionalInt(origin, path, obj, "cooldown_ticks", 0, 1200, 20);
+                int ammoMax = optionalInt(origin, path, obj, "ammo_max", 1, 64, 4);
+                int reloadTicks = optionalInt(origin, path, obj, "reload_ticks", 1, 7200, 120);
+                double approachAngle = optionalDouble(origin, path, obj, "approach_angle_deg", 1.0, 180.0, 75.0);
+                if (interceptRadius > detectRadius) {
+                    JsonAccess.fail(origin, JsonAccess.child(path, "intercept_radius"), "intercept_radius 不能大于 detect_radius");
+                }
+                return new EquipmentComponent.PlacedAps(id, detectRadius, interceptRadius, cooldown,
+                        ammoMax, reloadTicks, approachAngle);
+            }
+            case "medical" -> {
+                JsonAccess.requireOnlyKeys(origin, path, obj, MEDICAL_KEYS);
+                JsonAccess.requirePresent(origin, path, obj, "type", "id", "heal_amount");
+                String id = JsonAccess.requirePartId(origin, path, obj, "id");
+                double heal = optionalDouble(origin, path, obj, "heal_amount", 0.0, 1000.0, 6.0);
+                int uses = optionalInt(origin, path, obj, "uses", 1, 64, 4);
+                int cooldown = optionalInt(origin, path, obj, "reuse_cooldown_ticks", 0, 1200, 20);
+                return new EquipmentComponent.Medical(id, heal, uses, cooldown);
+            }
+            case "counter_battery_radar" -> {
+                JsonAccess.requireOnlyKeys(origin, path, obj, RADAR_KEYS);
+                JsonAccess.requirePresent(origin, path, obj, "type", "id");
+                String id = JsonAccess.requirePartId(origin, path, obj, "id");
+                double range = optionalDouble(origin, path, obj, "range", 8.0, 1024.0, 128.0);
+                double minAltitude = optionalDouble(origin, path, obj, "min_altitude", 0.0, 256.0, 5.0);
+                double minCaliber = optionalDouble(origin, path, obj, "min_caliber", 0.0, 1000.0, 25.0);
+                int markDuration = optionalInt(origin, path, obj, "mark_duration_ticks", 1, 1200, 100);
+                int cooldown = optionalInt(origin, path, obj, "cooldown_ticks", 0, 7200, 140);
+                return new EquipmentComponent.CounterBatteryRadar(id, range, minAltitude, minCaliber,
+                        markDuration, cooldown);
+            }
             default -> {
                 JsonAccess.fail(origin, JsonAccess.child(path, "type"), "未知组件类型: " + type);
                 return null;
@@ -222,7 +353,9 @@ public final class EquipmentCodec {
             }
             obj.addProperty("rvp_weapon", definition.rvpWeapon().toString());
         } else {
-            obj.addProperty("lifetime_ticks", definition.lifetimeTicks());
+            if (definition.lifetimeTicks() != null) {
+                obj.addProperty("lifetime_ticks", definition.lifetimeTicks());
+            }
             JsonArray components = new JsonArray();
             for (EquipmentComponent component : definition.components()) {
                 components.add(encodeComponent(component));
@@ -264,6 +397,39 @@ public final class EquipmentCodec {
             obj.addProperty("audience", respawn.audience().jsonName());
             obj.addProperty("uses", respawn.uses());
             obj.addProperty("survive_owner_death", respawn.surviveOwnerDeath());
+        } else if (component instanceof EquipmentComponent.SentryGun sentry) {
+            obj.addProperty("range", sentry.range());
+            obj.addProperty("fire_interval_ticks", sentry.fireIntervalTicks());
+            obj.addProperty("damage", sentry.damage());
+            obj.addProperty("min_range", sentry.minRange());
+            obj.addProperty("target_living", sentry.targetLiving());
+            obj.addProperty("target_vehicles", sentry.targetVehicles());
+            obj.addProperty("require_line_of_sight", sentry.requireLineOfSight());
+        } else if (component instanceof EquipmentComponent.MotionSensor motion) {
+            obj.addProperty("range", motion.range());
+            obj.addProperty("scan_interval_ticks", motion.scanIntervalTicks());
+            obj.addProperty("min_speed", motion.minSpeed());
+            obj.addProperty("detect_living", motion.detectLiving());
+            obj.addProperty("detect_vehicles", motion.detectVehicles());
+            obj.addProperty("hostile_only", motion.hostileOnly());
+            obj.addProperty("alert_cooldown_ticks", motion.alertCooldownTicks());
+        } else if (component instanceof EquipmentComponent.PlacedAps aps) {
+            obj.addProperty("detect_radius", aps.detectRadius());
+            obj.addProperty("intercept_radius", aps.interceptRadius());
+            obj.addProperty("cooldown_ticks", aps.cooldownTicks());
+            obj.addProperty("ammo_max", aps.ammoMax());
+            obj.addProperty("reload_ticks", aps.reloadTicks());
+            obj.addProperty("approach_angle_deg", aps.approachAngleDeg());
+        } else if (component instanceof EquipmentComponent.Medical medical) {
+            obj.addProperty("heal_amount", medical.healAmount());
+            obj.addProperty("uses", medical.uses());
+            obj.addProperty("reuse_cooldown_ticks", medical.reuseCooldownTicks());
+        } else if (component instanceof EquipmentComponent.CounterBatteryRadar radar) {
+            obj.addProperty("range", radar.range());
+            obj.addProperty("min_altitude", radar.minAltitude());
+            obj.addProperty("min_caliber", radar.minCaliber());
+            obj.addProperty("mark_duration_ticks", radar.markDurationTicks());
+            obj.addProperty("cooldown_ticks", radar.cooldownTicks());
         }
         return obj;
     }
