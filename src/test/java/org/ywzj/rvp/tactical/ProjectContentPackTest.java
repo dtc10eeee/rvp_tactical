@@ -198,7 +198,13 @@ class ProjectContentPackTest {
         assertEquals(25.0D, radar.minCaliber());
         assertEquals(100, radar.markDurationTicks());
         assertEquals(140, radar.cooldownTicks());
-        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/device_placeholder.json")));
+        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/at_mine.json")));
+        for (String name : List.of("sentry_gun", "motion_sensor", "placed_aps", "medkit_placed",
+                "medkit_direct", "counter_battery_radar")) {
+            assertEquals("rvp_gadget:equipment/at_mine",
+                    json("assets/rvp_gadget/display/equipment/" + name + ".json").get("model").getAsString(),
+                    "暂缺专属模型的设备先统一复用地雷模型");
+        }
     }
 
     @Test
