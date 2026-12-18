@@ -74,6 +74,12 @@ public final class RVPEquipmentAdapter {
         return spawn(level, owner, weapon, spawnPosition, intoSurfaceMotion, 0.0F, yRot);
     }
 
+    /** 失去方块支撑时在当前位置重新投放一枚普通弹体，交回 RVP 重力与落地贴面流程。 */
+    public static SpawnOutcome spawnFalling(ServerLevel level, ServerPlayer owner, ResolvedWeapon weapon,
+                                            Vec3 spawnPosition, float xRot, float yRot) {
+        return spawn(level, owner, weapon, spawnPosition, new Vec3(0.0D, -0.02D, 0.0D), xRot, yRot);
+    }
+
     /**
      * 载具贴附入口：在给定表面点（客户端网格命中点或 OBB 命中点）生成弹体，并立即调用 RVP 公开的
      * {@code rvp$deployOnVehicle} 进入已部署待发态，停靠点原样生效而不经 OBB 裁剪；若部署入口意外失败，

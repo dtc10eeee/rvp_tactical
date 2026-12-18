@@ -10,6 +10,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.AABB;
@@ -22,6 +23,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.ywzj.rvp.entity.projectile.RVP_BombEntity;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
+import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
+import org.ywzj.rvp.tactical.data.EquipmentDefinition;
 import org.ywzj.rvp.weapon.util.RVP_ObbHitUtil;
 import org.ywzj.vehicle.entity.vehicle.AbstractVehicle;
 import org.ywzj.vehicle.vehicle.structure.OBB;
@@ -46,6 +49,10 @@ public final class DeployedOrientationHandler {
     private static final double HOST_STOP_TOLERANCE_SQ = 1.0D;
     /** 姿态变化小于该值时不重复写实体朝向，避免无意义的同步包。 */
     private static final float ROTATION_EPSILON = 1.0E-3F;
+    /** 方块支撑检测间隔（刻）；只需在支撑被破坏后的数刻内触发下落。 */
+    private static final int SUPPORT_CHECK_INTERVAL = 4;
+    /** 待发弹贴面外移约 0.05 格，碰撞箱外扩后检测是否仍与方块碰撞体积接触。 */
+    private static final double SUPPORT_CHECK_INFLATE = 0.07D;
 
     private static final Map<UUID, Vec3> lastFlyingPos = new HashMap<>();
     /** 主动放置到方块面时已知的朝外法线，待发首刻按它定姿态。 */
@@ -147,6 +154,16 @@ public final class DeployedOrientationHandler {
             if (updateHostBound(level, id, bomb)) {
                 continue;
             }
+            // 贴方块待发弹失去全部方块碰撞支撑（支撑方块被打掉）：原位重生为普通下落弹，落地后由 RVP 重新贴面。
+            if (!hostBindings.containsKey(id) && !pendingHosts.containsKey(id)
+                    && level.getGameTime() % SUPPORT_CHECK_INTERVAL == 0 && !hasBlockSupport(level, bomb)) {
+                if (dropUnsupportedBomb(level, ledger, link, bomb)) {
+                    aliveLinks.remove(id);
+                    aliveBombs.remove(id);
+                    clearLinkTracking(id);
+                    continue;
+                }
+            }
             if (!handled.add(id)) {
                 continue;
             }
@@ -219,8 +236,7 @@ public final class DeployedOrientationHandler {
     }
 
     /** 已绑定宿主的弹体每刻按宿主当前旋转更新朝向；宿主暂时未加载时保持原姿态。 */
-    private static boolean updateHostBound(ServerLevel level, UUID id, RVP_BombEntity bomb) {
-        HostBinding binding = hostBindings.get(id);
+    private static boolean updateHostBound(ServerLevel level, UUID id, RVP_BombEntity bomb) {        HostBinding binding = hostBindings.get(id);
         if (binding == null) {
             return false;
         }
@@ -238,6 +254,42 @@ public final class DeployedOrientationHandler {
         }
         hostBindings.remove(id);
         return false;
+    }
+
+    /** 待发弹周围是否仍与任意方块碰撞体积接触（贴面偏移 0.05 格，需要略扩包围盒）。 */
+    private static boolean hasBlockSupport(ServerLevel level, RVP_BombEntity bomb) {
+        return level.getBlockCollisions(bomb, bomb.getBoundingBox().inflate(SUPPORT_CHECK_INFLATE))
+                .iterator().hasNext();
+    }
+
+    /** 支撑方块消失：在原位重生一枚普通 RVP 弹体交回重力/落地流程，并把账本关联迁移到新实体。 */
+    private static boolean dropUnsupportedBomb(ServerLevel level, DeliveryLedger ledger,
+                                               DeliveryLedger.DeliveryLink link, RVP_BombEntity bomb) {
+        ServerPlayer owner = level.getServer().getPlayerList().getPlayer(link.owner());
+        if (owner == null || owner.level() != level) {
+            return false;
+        }
+        EquipmentDefinition definition = ServerEquipmentCatalog.current()
+                .definition(link.definitionId()).orElse(null);
+        if (definition == null || !definition.isNative() || definition.rvpWeapon() == null) {
+            return false;
+        }
+        RVPEquipmentAdapter.ResolvedWeapon weapon =
+                RVPEquipmentAdapter.resolveWeapon(definition.rvpWeapon()).orElse(null);
+        if (weapon == null) {
+            return false;
+        }
+        UUID oldId = bomb.getUUID();
+        RVPEquipmentAdapter.SpawnOutcome outcome = RVPEquipmentAdapter.spawnFalling(
+                level, owner, weapon, bomb.position(), bomb.getXRot(), bomb.getYRot());
+        if (!outcome.spawned() || outcome.entityId() == null) {
+            return false;
+        }
+        bomb.discard();
+        ledger.unlink(link.owner(), oldId);
+        ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), link.owner(), link.definitionId(),
+                link.instanceId(), outcome.entityId(), link.dimension(), level.getGameTime()));
+        return true;
     }
 
     private static HostBinding createBinding(AbstractVehicle host, Vec3 worldNormal, float bombYaw) {
