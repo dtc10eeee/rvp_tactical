@@ -2,7 +2,10 @@
   "schema_version": 1,
   "kind": "throwable",
   "cooldown_ticks": 10,
-  "throw": {"speed_blocks_per_tick": 1.0, "inherit_motion": false},
+  "throw": {
+    "speed_blocks_per_tick": 0.6,
+    "inherit_motion": false
+  },
   "structure_model": "rvp_gadget:equipment/c4",
   "rvp_weapon": "rvp_gadget:c4"
 }

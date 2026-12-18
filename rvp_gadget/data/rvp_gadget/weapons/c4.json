@@ -2,7 +2,11 @@
   "type": "rvp:bomb",
   "name": "C4 Explosive",
   "name_CN": "C4 炸药",
-  "velocity": 1.0,
+  "velocity": 0.6,
+  "projectile_data": {
+    "velocity": 0.6,
+    "gravity": -0.06
+  },
   "inaccuracy": 0,
   "life": 12000,
   "damage": 0,
@@ -18,6 +22,9 @@
   },
   "collision_data": {
     "direct_damage": 0
+  },
+  "effects_data": {
+    "trajectory_particle": "none"
   },
   "fuse_data": {
     "entity_collision_safe_tick": 0,

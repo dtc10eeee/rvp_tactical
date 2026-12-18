@@ -85,11 +85,11 @@ class ProjectContentPackTest {
         assertEquals(new ResourceLocation("rvp_gadget:textures/item/at_mine.png"), mine.icon());
 
         // 弹体自身 RVP 渲染用空模型，模型由本模组客户端实体渲染器按挂点/实体绘制
-        assertEquals("rvp_gadget:equipment/blank_weapon",
+        assertEquals("rvp_gadget:equipment/blank_weapon_tri15",
                 json("assets/rvp_gadget/display/weapon/c4.json").get("model").getAsString());
-        assertEquals("rvp_gadget:equipment/blank_weapon",
+        assertEquals("rvp_gadget:equipment/blank_weapon_tri15",
                 json("assets/rvp_gadget/display/weapon/at_mine.json").get("model").getAsString());
-        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/blank_weapon.json")));
+        assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/models/bedrock/equipment/blank_weapon_tri15.json")));
         assertTrue(Files.isRegularFile(PACK.resolve("assets/rvp_gadget/textures/equipment/blank.png")));
 
         for (String asset : List.of(
@@ -122,6 +122,12 @@ class ProjectContentPackTest {
         JsonObject weapon = json("data/rvp_gadget/weapons/c4.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
         assertExplosion(weapon, 6);
+        assertEquals(0.6D, json("data/rvp_gadget/equipment/c4.json").getAsJsonObject("throw")
+                .get("speed_blocks_per_tick").getAsDouble(), "C4 降速投掷");
+        assertEquals(0.6D, weapon.getAsJsonObject("projectile_data").get("velocity").getAsDouble());
+        assertEquals(-0.06D, weapon.getAsJsonObject("projectile_data").get("gravity").getAsDouble(), "C4 增大重力下坠");
+        assertEquals("none", weapon.getAsJsonObject("effects_data").get("trajectory_particle").getAsString(),
+                "C4 不应有飞行尾迹粒子");
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
         assertEquals(true, deployment.get("stick_to_block").getAsBoolean());
@@ -138,7 +144,7 @@ class ProjectContentPackTest {
     void atMineWeaponValues() throws IOException {
         JsonObject weapon = json("data/rvp_gadget/weapons/at_mine.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
-        assertExplosion(weapon, 7);
+        assertExplosion(weapon, 18);
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
         // 压炸由 RVP 的 AABB 接近触发（proximity_trigger + trigger_radius），OBB 仅用于被弹药命中
