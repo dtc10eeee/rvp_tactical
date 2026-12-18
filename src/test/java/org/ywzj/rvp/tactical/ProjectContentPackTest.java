@@ -34,12 +34,13 @@ class ProjectContentPackTest {
         return StrictJson.parse(relative, read(relative)).getAsJsonObject();
     }
 
-    private static void assertExplosion(JsonObject weapon) {
+    private static void assertExplosion(JsonObject weapon, int radius) {
         JsonObject explosion = weapon.getAsJsonObject("detonate_data").getAsJsonObject("explosion_data");
         assertEquals(true, explosion.get("explode").getAsBoolean());
         assertEquals(500, explosion.get("damage").getAsInt(), "爆炸伤害应为 uav_c4 原值 1000 的一半");
-        assertEquals(18, explosion.get("radius").getAsInt());
+        assertEquals(radius, explosion.get("radius").getAsInt());
         assertEquals(true, explosion.get("destroy_block").getAsBoolean());
+        assertEquals(4, explosion.get("destroy_radius").getAsInt(), "方块破坏半径独立为 4");
         JsonObject factor = explosion.getAsJsonObject("explosion_damage_factor");
         assertEquals(0.0857, factor.get("player").getAsDouble());
         assertEquals(0.0857, factor.get("living").getAsDouble());
@@ -120,7 +121,7 @@ class ProjectContentPackTest {
     void c4WeaponValues() throws IOException {
         JsonObject weapon = json("data/rvp_gadget/weapons/c4.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
-        assertExplosion(weapon);
+        assertExplosion(weapon, 6);
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
         assertEquals(true, deployment.get("stick_to_block").getAsBoolean());
@@ -137,7 +138,7 @@ class ProjectContentPackTest {
     void atMineWeaponValues() throws IOException {
         JsonObject weapon = json("data/rvp_gadget/weapons/at_mine.json");
         assertEquals("rvp:bomb", weapon.get("type").getAsString());
-        assertExplosion(weapon);
+        assertExplosion(weapon, 7);
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");
         assertEquals(true, deployment.get("enabled").getAsBoolean());
         // 压炸由 RVP 的 AABB 接近触发（proximity_trigger + trigger_radius），OBB 仅用于被弹药命中
