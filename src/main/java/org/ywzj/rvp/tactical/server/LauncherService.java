@@ -71,6 +71,8 @@ public final class LauncherService {
     private final Map<UUID, LauncherSeeker.LockState> lockStates = new HashMap<>();
     /** 发射冷却按武器实例 UUID 记录，同一定义的多把发射器互不共享射速冷却。 */
     private final Map<CooldownKey, Long> fireCooldowns = new HashMap<>();
+    /** 服务端自增刻时钟：装填与射速冷却统一使用，不受玩家所在维度或世界时间影响。 */
+    private long clock;
 
     /** 只跟踪手持免锁定发射器的玩家。服务端玩家水平速度不可靠，使用相邻游戏刻的真实坐标。 */
     private record Motion(Vec3 position, double speed) {}
@@ -108,12 +110,16 @@ public final class LauncherService {
             return;
         }
         LauncherSpec spec = held.spec();
-        long gameTime = player.serverLevel().getGameTime();
-        if (isReloadingStack(player.getUUID(), held)) {
+        long gameTime = clock;
+        ReloadState activeReload = activeReload(player.getUUID(), held);
+        if (activeReload != null) {
+            // 客户端可能丢失或提前结束了装填显示；按真实剩余进度重发开始包后再拒绝发射。
+            syncReload(player, held, activeReload, gameTime);
             message(player, "message.rvp_gadget.launcher_reloading");
             return;
         }
         if (!LauncherStackData.isLoaded(stack)) {
+            syncState(player, held, false, spec);
             message(player, "message.rvp_gadget.launcher_not_loaded");
             return;
         }
@@ -210,12 +216,17 @@ public final class LauncherService {
         if (held == null) {
             return;
         }
-        if (isReloadingStack(player.getUUID(), held)) {
+        long now = clock;
+        ReloadState activeReload = activeReload(player.getUUID(), held);
+        if (activeReload != null) {
+            // 切走再切回或在装填中重复按 R：重发带已进行刻数的开始包，客户端恢复动画与进度。
+            syncReload(player, held, activeReload, now);
             message(player, "message.rvp_gadget.launcher_reloading");
             return;
         }
         LauncherSpec spec = held.spec();
         if (LauncherStackData.isLoaded(held.stack())) {
+            syncState(player, held, true, spec);
             return;
         }
         Item ammo = ForgeRegistries.ITEMS.getValue(spec.ammoItem());
@@ -223,7 +234,6 @@ public final class LauncherService {
             message(player, "message.rvp_gadget.no_ammo");
             return;
         }
-        long now = player.serverLevel().getGameTime();
         int ticks = Math.max(1, spec.reloadTicks());
         reloads.put(new ReloadKey(player.getUUID(), held.slot()),
                 new ReloadState(held.slot(), held.stackId(), held.definition().id(), now + ticks, ticks));
@@ -233,7 +243,7 @@ public final class LauncherService {
         }
         String mode = LauncherStackData.getMode(held.stack(), spec);
         broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_START, player.getId(),
-                held.slot(), held.definition().id(), false, mode, ticks));
+                held.slot(), held.definition().id(), false, mode, ticks, 0));
         // 有延迟音效的动画由持有人在指定帧播放。其余维持原有的即时通知。
         if (spec.eventTime("reload_sound", 0.0) <= 0.0) {
             playSound(player, soundKind(held.definition().id()), "reload", 1.0F, 1.0F);
@@ -254,14 +264,14 @@ public final class LauncherService {
         LauncherStackData.setMode(held.stack(), next.id());
         lockStates.remove(player.getUUID());
         broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.MODE_CHANGED, player.getId(),
-                held.slot(), held.definition().id(), LauncherStackData.isLoaded(held.stack()), next.id(), 0));
+                held.slot(), held.definition().id(), LauncherStackData.isLoaded(held.stack()), next.id(), 0, 0));
         player.displayClientMessage(Component.translatable("message.rvp_gadget.launcher_mode_switched",
                 Component.translatable(next.nameKey()).withStyle(ChatFormatting.GREEN)), true);
     }
 
     /** 服务器每刻：完成装填、更新服务端锁定状态。 */
     public void tick(MinecraftServer server) {
-        tickReloads(server);
+        tickReloads(server, ++clock);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             applyHeldMoveSpeed(player);
             if (player.isPassenger()) {
@@ -347,13 +357,51 @@ public final class LauncherService {
         fireCooldowns.keySet().removeIf(key -> key.player().equals(id));
     }
 
-    private boolean isReloadingStack(UUID playerId, HeldLauncher held) {
-        ReloadState reload = reloads.get(new ReloadKey(playerId, held.slot()));
-        return reload != null && sameReloadStack(reload, held);
+    /** 玩家离线时结束其全部装填并退还预扣弹药，避免离线期间静默消耗弹药。 */
+    void clearPlayer(ServerPlayer player) {
+        UUID id = player.getUUID();
+        Iterator<Map.Entry<ReloadKey, ReloadState>> iterator = reloads.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ReloadKey, ReloadState> entry = iterator.next();
+            if (!entry.getKey().player().equals(id)) continue;
+            iterator.remove();
+            refundAmmo(player, LauncherSpecs.get(entry.getValue().definitionId()).orElse(null));
+        }
+        clearMotion(id);
     }
 
-    private void tickReloads(MinecraftServer server) {
-        long now = server.overworld().getGameTime();
+    @Nullable
+    private ReloadState activeReload(UUID playerId, HeldLauncher held) {
+        ReloadState reload = reloads.get(new ReloadKey(playerId, held.slot()));
+        return reload != null && sameReloadStack(reload, held) ? reload : null;
+    }
+
+    private boolean isReloadingStack(UUID playerId, HeldLauncher held) {
+        return activeReload(playerId, held) != null;
+    }
+
+    /** 装填已进行刻数；now 与 completeTick 必须使用同一服务端刻时钟。 */
+    static int reloadElapsedTicks(long now, long completeTick, int totalTicks) {
+        int total = Math.max(1, totalTicks);
+        long remaining = Math.max(0L, completeTick - now);
+        return (int) Math.max(0L, Math.min(total, (long) total - remaining));
+    }
+
+    /** 重发装填开始状态并带上服务端已进行刻数，让客户端按剩余时间继续播放换弹动画。 */
+    private void syncReload(ServerPlayer player, HeldLauncher held, ReloadState reload, long now) {
+        int elapsed = reloadElapsedTicks(now, reload.completeTick(), reload.totalTicks());
+        String mode = LauncherStackData.getMode(held.stack(), held.spec());
+        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_START, player.getId(),
+                held.slot(), held.definition().id(), false, mode, reload.totalTicks(), elapsed));
+    }
+
+    /** 补发装填态，修复客户端界面与服务端物品栈不同步。 */
+    private void syncState(ServerPlayer player, HeldLauncher held, boolean loaded, LauncherSpec spec) {
+        broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.SYNC, player.getId(), held.slot(),
+                held.definition().id(), loaded, LauncherStackData.getMode(held.stack(), spec), 0, 0));
+    }
+
+    private void tickReloads(MinecraftServer server, long now) {
         Iterator<Map.Entry<ReloadKey, ReloadState>> iterator = reloads.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<ReloadKey, ReloadState> entry = iterator.next();
@@ -383,12 +431,11 @@ public final class LauncherService {
             }
             LauncherStackData.setLoaded(stack, true);
             broadcastState(player, new S2CLauncherState(S2CLauncherState.Kind.RELOAD_DONE, player.getId(),
-                    reload.slot(), reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0));
+                    reload.slot(), reload.definitionId(), true, LauncherStackData.getMode(stack, spec), 0, 0));
             message(player, "message.rvp_gadget.launcher_reloaded");
         }
         if (!fireCooldowns.isEmpty()) {
-            long gameTime = now;
-            fireCooldowns.entrySet().removeIf(entry -> entry.getValue() <= gameTime);
+            fireCooldowns.entrySet().removeIf(entry -> entry.getValue() <= now);
         }
     }
 

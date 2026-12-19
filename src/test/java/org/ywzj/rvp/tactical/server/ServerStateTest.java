@@ -49,6 +49,15 @@ class ServerStateTest {
     }
 
     @Test
+    void reloadElapsedTracksRemainingTicks() {
+        assertEquals(0, LauncherService.reloadElapsedTicks(100L, 220L, 120));
+        assertEquals(60, LauncherService.reloadElapsedTicks(160L, 220L, 120));
+        assertEquals(120, LauncherService.reloadElapsedTicks(220L, 220L, 120));
+        assertEquals(120, LauncherService.reloadElapsedTicks(500L, 220L, 120));
+        assertEquals(0, LauncherService.reloadElapsedTicks(0L, 120L, 0));
+    }
+
+    @Test
     void cooldownSharedPerPlayerAndDefinition() {
         UseCooldown cooldown = new UseCooldown();
         UUID player = UUID.randomUUID();

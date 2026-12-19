@@ -8,8 +8,8 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 
 public final class TacticalNetwork {
 
-    /** 新增腰射动作与回执，旧客户端无法解码，要求两端使用相同协议。 */
-    private static final String PROTOCOL = "4";
+    /** 协议 5：发射器状态包新增装填已进行刻数；两端必须同版。 */
+    private static final String PROTOCOL = "5";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)

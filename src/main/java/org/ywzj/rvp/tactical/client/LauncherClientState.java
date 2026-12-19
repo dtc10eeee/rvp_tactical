@@ -194,7 +194,7 @@ public final class LauncherClientState {
                 adoptHeld(mainStack, heldDef, heldSpec, heldSlot, heldInstance, now);
             }
         } else {
-            boolean defChanged = !Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec;
+            boolean defChanged = !Objects.equals(heldDef, currentDefId) || !Objects.equals(heldSpec, currentSpec);
             boolean stackChanged = !defChanged && heldSpec != null
                     && (heldSlot != currentSlot
                     || (heldInstance != null && currentInstance != null && !heldInstance.equals(currentInstance)));
@@ -212,7 +212,9 @@ public final class LauncherClientState {
             }
         }
 
-        boolean using = player.isUsingItem() && player.getUseItem() == mainStack && currentSpec != null;
+        // 服务端同步物品栈 NBT 会替换主手 ItemStack 对象，不能用引用相等判断使用手别。
+        boolean using = player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND
+                && currentSpec != null;
         if (currentSpec != null) {
             mode = mode == null || currentSpec.mode(mode) == null ? LauncherStackData.getMode(mainStack, currentSpec) : mode;
             if (reloading) {
@@ -547,8 +549,8 @@ public final class LauncherClientState {
         if (currentDefId == null || !Objects.equals(currentDefId, msg.definitionId())) {
             return;
         }
-        // 状态包只作用于发出动作的那一把发射器：切到其它槽位或另一把同型武器时忽略。
-        if (msg.slot() >= 0 && (msg.slot() != player.getInventory().selected || msg.slot() != currentSlot)) {
+        // 状态包只作用于当前追踪的那一把发射器（槽位与实例一致）；不额外要求当刻选中槽相同。
+        if (msg.slot() >= 0 && msg.slot() != currentSlot) {
             return;
         }
         long now = animationNow();
@@ -559,12 +561,16 @@ public final class LauncherClientState {
         }
         switch (msg.kind()) {
             case RELOAD_START -> {
+                int total = Math.max(1, msg.reloadTicks());
+                int elapsed = Math.max(0, Math.min(total, msg.reloadElapsedTicks()));
                 reloading = true;
-                reloadStartNanos = now;
-                reloadSoundPending = currentSpec != null && currentSpec.eventTime("reload_sound", 0.0) > 0.0;
-                reloadTotalTicks = Math.max(1, msg.reloadTicks());
+                // 按服务端已进行刻数回拨起点，中途重连状态时动画与进度条从正确相位继续。
+                reloadStartNanos = now - elapsed * 50_000_000L;
+                reloadSoundPending = elapsed == 0 && currentSpec != null
+                        && currentSpec.eventTime("reload_sound", 0.0) > 0.0;
+                reloadTotalTicks = total;
                 state = AnimState.RELOAD;
-                stateStartNanos = now;
+                stateStartNanos = reloadStartNanos;
                 scopeActive = false;
                 thermalOn = false;
                 lockState = null;
@@ -575,6 +581,7 @@ public final class LauncherClientState {
             }
             case RELOAD_DONE -> {
                 reloading = false;
+                reloadSoundPending = false;
                 loaded = true;
                 if (state == AnimState.RELOAD) {
                     startState(AnimState.IDLE, now);

@@ -28,9 +28,16 @@ public final class S2CLauncherState {
     private final boolean loaded;
     private final String mode;
     private final int reloadTicks;
+    /** RELOAD_START 时服务端已进行的装填刻数，供重复按 R 或切回武器后恢复动画相位。 */
+    private final int reloadElapsedTicks;
 
     public S2CLauncherState(Kind kind, int holderEntityId, int slot, ResourceLocation definitionId,
                             boolean loaded, String mode, int reloadTicks) {
+        this(kind, holderEntityId, slot, definitionId, loaded, mode, reloadTicks, 0);
+    }
+
+    public S2CLauncherState(Kind kind, int holderEntityId, int slot, ResourceLocation definitionId,
+                            boolean loaded, String mode, int reloadTicks, int reloadElapsedTicks) {
         this.kind = kind;
         this.holderEntityId = holderEntityId;
         this.slot = slot;
@@ -38,6 +45,7 @@ public final class S2CLauncherState {
         this.loaded = loaded;
         this.mode = mode;
         this.reloadTicks = reloadTicks;
+        this.reloadElapsedTicks = reloadElapsedTicks;
     }
 
     public Kind kind() {
@@ -68,6 +76,10 @@ public final class S2CLauncherState {
         return reloadTicks;
     }
 
+    public int reloadElapsedTicks() {
+        return reloadElapsedTicks;
+    }
+
     public void encode(FriendlyByteBuf buf) {
         buf.writeEnum(kind);
         buf.writeVarInt(holderEntityId);
@@ -76,11 +88,13 @@ public final class S2CLauncherState {
         buf.writeBoolean(loaded);
         buf.writeUtf(mode == null ? "" : mode);
         buf.writeVarInt(reloadTicks);
+        buf.writeVarInt(reloadElapsedTicks);
     }
 
     public static S2CLauncherState decode(FriendlyByteBuf buf) {
         return new S2CLauncherState(buf.readEnum(Kind.class), buf.readVarInt(), buf.readVarInt(),
-                buf.readResourceLocation(), buf.readBoolean(), buf.readUtf(), buf.readVarInt());
+                buf.readResourceLocation(), buf.readBoolean(), buf.readUtf(), buf.readVarInt(),
+                buf.readVarInt());
     }
 
     public void handle(Supplier<NetworkEvent.Context> contextSupplier) {

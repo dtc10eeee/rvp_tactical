@@ -91,7 +91,7 @@ public final class EquipmentServerEvents {
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             LauncherDesignation.clear(player.getUUID());
-            LauncherService.INSTANCE.clearMotion(player.getUUID());
+            LauncherService.INSTANCE.clearPlayer(player);
             EquipmentService.INSTANCE.clearPlayer(player.getUUID());
         }
     }
@@ -133,13 +133,20 @@ public final class EquipmentServerEvents {
                 continue;
             }
             if (definition.launcher() != null) {
-                for (org.ywzj.rvp.tactical.data.LauncherSpec.FireMode mode : definition.launcher().fireModes()) {
+                var launcher = definition.launcher();
+                double hintTicks = launcher.eventTime("reload_complete", launcher.reloadTicks() / 20.0D) * 20.0D;
+                if (Math.abs(hintTicks - launcher.reloadTicks()) > 0.5D) {
+                    LOGGER.warn("[rvp_gadget] 发射器 {} 的 reload_ticks={} 与动画 reload_complete={} 秒不一致",
+                            definition.id(), launcher.reloadTicks(),
+                            launcher.eventTime("reload_complete", launcher.reloadTicks() / 20.0D));
+                }
+                for (org.ywzj.rvp.tactical.data.LauncherSpec.FireMode mode : launcher.fireModes()) {
                     if (RVPEquipmentAdapter.resolveWeapon(mode.weapon()).isEmpty()) {
                         LOGGER.warn("[rvp_gadget] 发射器 {} 模式 {} 引用的 RVP 武器不可用: {}",
                                 definition.id(), mode.id(), mode.weapon());
                     } else {
-                        LOGGER.info("[rvp_gadget] 发射器 {} 模式 {} 已解析 RVP 武器: {}",
-                                definition.id(), mode.id(), mode.weapon());
+                        LOGGER.info("[rvp_gadget] 发射器 {} 模式 {} 已解析 RVP 武器: {}（装填 {} 刻）",
+                                definition.id(), mode.id(), mode.weapon(), launcher.reloadTicks());
                     }
                 }
             }

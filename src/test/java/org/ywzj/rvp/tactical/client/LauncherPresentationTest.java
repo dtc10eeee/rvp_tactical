@@ -39,6 +39,7 @@ class LauncherPresentationTest {
             double duration = clip.get("animation_length").getAsDouble();
             double insert = animation.getAsJsonObject("events").get("reload_insert").getAsDouble();
             double seconds = ticks / 20.0;
+            assertEquals(seconds, animation.getAsJsonObject("events").get("reload_complete").getAsDouble(), 1e-6);
             double insertAt = seconds * insert / duration;
             assertEquals(seconds * (id.equals("pzf3") ? .36 : id.equals("g84") ? .33 : .49), insertAt, 0.0001);
             assertTrue(LauncherAnimationTime.sample(insertAt - 0.01, duration, false, ticks) < insert);
