@@ -185,68 +185,37 @@ public final class LauncherClientState {
         UUID heldInstance = heldSpec == null ? null
                 : EquipmentStackData.read(mainStack).map(EquipmentStackData::instance).orElse(null);
 
-        boolean defChanged = !Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec;
-        boolean stackChanged = !defChanged && heldSpec != null
-                && (heldSlot != currentSlot
-                || (heldInstance != null && currentInstance != null && !heldInstance.equals(currentInstance)));
-
-        if (defChanged) {
-            if (currentDefId != null && currentSpec != null && heldDef == null) {
-                holsterDefId = currentDefId;
-                holsterSpec = currentSpec;
-                state = AnimState.HOLSTER;
-                stateStartNanos = now;
+        boolean holstering = state == AnimState.HOLSTER && holsterDefId != null;
+        if (holstering) {
+            if (elapsedSeconds(stateStartNanos, now) >= clipDuration(holsterDefId, "holster", 0.35D)) {
+                holsterDefId = null;
+                holsterSpec = null;
+                state = AnimState.IDLE;
+                adoptHeld(mainStack, heldDef, heldSpec, heldSlot, heldInstance, now);
             }
-            currentDefId = heldDef;
-            currentSpec = heldSpec;
-            currentSlot = heldSlot;
-            currentInstance = heldInstance;
-            lockState = null;
-            lockResult = LauncherSeeker.Result.NONE;
-            lockedSoundPlayed = false;
-            scopeActive = false;
-            thermalOn = false;
-            reloading = false;
-            resetAnimator(null);
-            if (heldSpec != null && mainStack.getItem() instanceof EquipmentItem) {
-                mode = LauncherStackData.getMode(mainStack, heldSpec);
-                loaded = LauncherStackData.isLoaded(mainStack);
-                zoomIndex = Math.max(0, Math.min(heldSpec.defaultZoomIndex(), heldSpec.zoomLevels().size() - 1));
-                state = AnimState.EQUIP;
-                stateStartNanos = now;
-            } else {
-                mode = "";
-                loaded = true;
-            }
-        } else if (stackChanged) {
-            // 切换到同定义的另一把发射器：重置瞬时状态并从该物品栈自己的 NBT 读取装填/模式。
-            currentSlot = heldSlot;
-            currentInstance = heldInstance;
-            lockState = null;
-            lockResult = LauncherSeeker.Result.NONE;
-            lockedSoundPlayed = false;
-            scopeActive = false;
-            thermalOn = false;
-            reloading = false;
-            resetAnimator(null);
-            mode = LauncherStackData.getMode(mainStack, heldSpec);
-            loaded = LauncherStackData.isLoaded(mainStack);
-            zoomIndex = Math.max(0, Math.min(heldSpec.defaultZoomIndex(), heldSpec.zoomLevels().size() - 1));
-            state = AnimState.EQUIP;
-            stateStartNanos = now;
         } else {
-            currentInstance = heldInstance;
+            boolean defChanged = !Objects.equals(heldDef, currentDefId) || heldSpec != currentSpec;
+            boolean stackChanged = !defChanged && heldSpec != null
+                    && (heldSlot != currentSlot
+                    || (heldInstance != null && currentInstance != null && !heldInstance.equals(currentInstance)));
+            if (defChanged) {
+                if (currentDefId != null && currentSpec != null) {
+                    beginHolster(currentDefId, currentSpec, now);
+                } else {
+                    adoptHeld(mainStack, heldDef, heldSpec, heldSlot, heldInstance, now);
+                }
+            } else if (stackChanged && currentDefId != null && currentSpec != null) {
+                // 同型两把发射器之间切换同样走完整的收枪 → 掏枪衔接。
+                beginHolster(currentDefId, currentSpec, now);
+            } else {
+                currentInstance = heldInstance;
+            }
         }
 
         boolean using = player.isUsingItem() && player.getUseItem() == mainStack && currentSpec != null;
         if (currentSpec != null) {
             mode = mode == null || currentSpec.mode(mode) == null ? LauncherStackData.getMode(mainStack, currentSpec) : mode;
-            if (state == AnimState.HOLSTER) {
-                if (elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "holster", 0.35D)) {
-                    startState(AnimState.IDLE, now);
-                }
-                scopeActive = false;
-            } else if (reloading) {
+            if (reloading) {
                 state = AnimState.RELOAD;
                 scopeActive = false;
                 if (reloadSoundPending) {
@@ -259,7 +228,12 @@ public final class LauncherClientState {
                     }
                 }
             } else if (using) {
-                if (state == AnimState.IDLE || state == AnimState.EQUIP || state == AnimState.HIP_FIRE || state == AnimState.AIM_OUT) {
+                if (state == AnimState.EQUIP) {
+                    // 掏枪动画播完再进入举镜，避免切枪瞬间跳过 equip。
+                    if (elapsedSeconds(stateStartNanos, now) >= clipDuration(currentDefId, "equip", 0.4D)) {
+                        startState(AnimState.AIM_IN, now);
+                    }
+                } else if (state == AnimState.IDLE || state == AnimState.HIP_FIRE || state == AnimState.AIM_OUT) {
                     startState(AnimState.AIM_IN, now);
                 }
                 if (state == AnimState.AIM_IN) {
@@ -298,12 +272,6 @@ public final class LauncherClientState {
                     startState(AnimState.IDLE, now);
                 }
             }
-        } else if (state == AnimState.HOLSTER && holsterDefId != null) {
-            if (elapsedSeconds(stateStartNanos, now) >= clipDuration(holsterDefId, "holster", 0.35D)) {
-                holsterDefId = null;
-                holsterSpec = null;
-                state = AnimState.IDLE;
-            }
         }
 
         HipFireReticle.tick(player, currentSpec);
@@ -317,6 +285,56 @@ public final class LauncherClientState {
         previousLockProgress = continuous ? previous.progress() : 0.0F;
         if (!continuous) previousIrScale = irBracketScale;
         syncThermal();
+    }
+
+    /** 切枪第一阶段：播放旧发射器的 holster，期间忽略主手新物品，结束后再 adoptHeld 播 equip。 */
+    private static void beginHolster(ResourceLocation fromDef, LauncherSpec fromSpec, long now) {
+        holsterDefId = fromDef;
+        holsterSpec = fromSpec;
+        state = AnimState.HOLSTER;
+        stateStartNanos = now;
+        currentDefId = null;
+        currentSpec = null;
+        currentSlot = -1;
+        currentInstance = null;
+        mode = "";
+        loaded = true;
+        lockState = null;
+        lockResult = LauncherSeeker.Result.NONE;
+        lockedSoundPlayed = false;
+        scopeActive = false;
+        thermalOn = false;
+        reloading = false;
+        resetAnimator(null);
+    }
+
+    /** 收枪结束或直接拿起发射器：按主手当前物品初始化状态；若是发射器从 equip 动画开始。 */
+    private static void adoptHeld(ItemStack mainStack, @Nullable ResourceLocation heldDef,
+                                  @Nullable LauncherSpec heldSpec, int heldSlot, @Nullable UUID heldInstance,
+                                  long now) {
+        currentDefId = heldDef;
+        currentSpec = heldSpec;
+        currentSlot = heldSlot;
+        currentInstance = heldInstance;
+        lockState = null;
+        lockResult = LauncherSeeker.Result.NONE;
+        lockedSoundPlayed = false;
+        scopeActive = false;
+        thermalOn = false;
+        reloading = false;
+        resetAnimator(null);
+        if (heldSpec != null && mainStack.getItem() instanceof EquipmentItem) {
+            mode = LauncherStackData.getMode(mainStack, heldSpec);
+            loaded = LauncherStackData.isLoaded(mainStack);
+            zoomIndex = Math.max(0, Math.min(heldSpec.defaultZoomIndex(), heldSpec.zoomLevels().size() - 1));
+            state = AnimState.EQUIP;
+            stateStartNanos = now;
+        } else {
+            mode = "";
+            loaded = true;
+            state = AnimState.IDLE;
+            stateStartNanos = now;
+        }
     }
 
     private static void startState(AnimState next, long now) {
@@ -757,6 +775,11 @@ public final class LauncherClientState {
                 ThermalHandler.setActive(false);
             }
         }
+    }
+
+    /** 当前热成像是否由发射器开镜持有（用于绕开 LV 每刻关闭热成像导致的处理链重建）。 */
+    static boolean ownsThermal() {
+        return thermalOwned;
     }
 
     @Nullable

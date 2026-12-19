@@ -46,7 +46,56 @@ public final class LauncherClientEvents {
     private static double contactScanRange = -1.0D;
     private static List<ContactCandidate> contactCandidates = List.of();
 
+    /** 发射器热成像持有期间让 LV 的本地载具玩家状态机认为热成像未开启，避免它每刻 setActive(false) 关闭并重建处理链。 */
+    private static final java.lang.reflect.Field THERMAL_ACTIVE_FIELD = resolveThermalActiveField();
+    private static boolean thermalActiveFaked;
+
+    private static java.lang.reflect.Field resolveThermalActiveField() {
+        try {
+            var field = ThermalHandler.class.getDeclaredField("isActive");
+            field.setAccessible(true);
+            return field;
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            return null;
+        }
+    }
+
     private LauncherClientEvents() {}
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onPlayerTickBeforeVehicle(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || event.player != Minecraft.getInstance().player
+                || !event.player.level().isClientSide) {
+            return;
+        }
+        thermalActiveFaked = false;
+        if (!LauncherClientState.ownsThermal() || THERMAL_ACTIVE_FIELD == null) {
+            return;
+        }
+        try {
+            if (THERMAL_ACTIVE_FIELD.getBoolean(null)) {
+                THERMAL_ACTIVE_FIELD.setBoolean(null, false);
+                thermalActiveFaked = true;
+            }
+        } catch (IllegalAccessException ignored) {
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onPlayerTickAfterVehicle(TickEvent.PlayerTickEvent event) {
+        if (!thermalActiveFaked || event.phase != TickEvent.Phase.END
+                || event.player != Minecraft.getInstance().player) {
+            return;
+        }
+        thermalActiveFaked = false;
+        if (THERMAL_ACTIVE_FIELD == null) {
+            return;
+        }
+        try {
+            THERMAL_ACTIVE_FIELD.setBoolean(null, true);
+        } catch (IllegalAccessException ignored) {
+        }
+    }
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -282,6 +331,7 @@ public final class LauncherClientEvents {
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        thermalActiveFaked = false;
         LauncherClientState.reset();
         contactCandidates = List.of();
         contactScanTime = Long.MIN_VALUE;

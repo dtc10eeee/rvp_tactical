@@ -32,8 +32,10 @@ final class HipFireReticle {
 
     static boolean available(LocalPlayer p) {
         var spec = LauncherClientState.currentSpec();
+        var state = LauncherClientState.state();
         return p != null && !p.isSpectator() && !LauncherClientState.mounted(p) && p.isAlive() && spec != null
                 && !spec.lockRequired() && !spec.requireScope()
+                && state != LauncherClientState.AnimState.EQUIP && state != LauncherClientState.AnimState.HOLSTER
                 && EquipmentStackData.readDefinitionId(p.getMainHandItem())
                         .filter(LauncherClientState.currentDefId()::equals).isPresent();
     }

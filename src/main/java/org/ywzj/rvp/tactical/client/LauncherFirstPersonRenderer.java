@@ -60,9 +60,17 @@ public final class LauncherFirstPersonRenderer {
             return;
         }
         ItemStack main = player.getMainHandItem();
+        boolean holster = LauncherClientState.state() == LauncherClientState.AnimState.HOLSTER
+                && LauncherClientState.holsterDefId() != null;
         boolean mainLauncher = main.getItem() instanceof EquipmentItem
                 && LauncherSpecsLookup.isLauncher(main);
-        if (!mainLauncher) {
+        // 收枪阶段主手可能已经切到别的物品或空手，仍必须接管第一人称手部来播放旧发射器的 holster。
+        if (!holster && !mainLauncher) {
+            return;
+        }
+        ResourceLocation defId = holster ? LauncherClientState.holsterDefId() : LauncherClientState.currentDefId();
+        LauncherSpec spec = holster ? LauncherClientState.holsterSpec() : LauncherClientState.currentSpec();
+        if (defId == null || spec == null) {
             return;
         }
         if (event.getHand() != InteractionHand.MAIN_HAND) {
@@ -70,10 +78,7 @@ public final class LauncherFirstPersonRenderer {
             return;
         }
         event.setCanceled(true);
-        boolean holster = LauncherClientState.state() == LauncherClientState.AnimState.HOLSTER;
-        ResourceLocation defId = holster ? LauncherClientState.holsterDefId() : LauncherClientState.currentDefId();
-        LauncherSpec spec = holster ? LauncherClientState.holsterSpec() : LauncherClientState.currentSpec();
-        if (defId == null || spec == null || (LauncherClientState.isScopeActive() && !spec.ironSight())) {
+        if (LauncherClientState.isScopeActive() && !spec.ironSight()) {
             return;
         }
         EquipmentClientDisplays.ClientEntry entry = EquipmentClientDisplays.entry(defId).orElse(null);
