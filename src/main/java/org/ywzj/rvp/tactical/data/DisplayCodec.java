@@ -18,7 +18,7 @@ public final class DisplayCodec {
     private static final Set<String> TRANSFORM_KEYS = Set.of("translation", "rotation", "scale");
     private static final Set<String> CONTEXTS = Set.of(
             "none", "gui", "fixed", "ground", "head",
-            "first_person_left_hand", "first_person_right_hand",
+            "first_person_left_hand", "first_person_right_hand", "first_person_sprint", "first_person_stride",
             "third_person_left_hand", "third_person_right_hand", "deployed");
     private static final Pattern TEXTURE = Pattern.compile("^[a-z0-9_.-]+:textures/.+[.]png$");
 

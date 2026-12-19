@@ -6,10 +6,9 @@ import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundSource;
 import org.jetbrains.annotations.Nullable;
-import org.ywzj.rvp.all.RVP_Sounds;
 import org.ywzj.rvp.tactical.compat.LauncherSeeker;
 
-/** 标枪只管理自己的声音实例，不停止载具或其他玩家的同名音效。 */
+/** 标枪与毒刺共用的单兵导引头锁定音；只管理自己的声音实例，不停止载具或其他玩家的同名音效。 */
 final class JavelinLockSound {
     private static final ResourceLocation SEARCH = new ResourceLocation("rvp_gadget", "launcher_javelin_locking");
     private static final Cadence cadence = new Cadence();
@@ -22,12 +21,18 @@ final class JavelinLockSound {
             stop();
             return;
         }
-        if (cadence.advance(state.targetId(), state.dwellTicks(), state.requiredTicks(), state.locked())) {
-            stopInstance();
+        boolean trigger = cadence.advance(state.targetId(), state.dwellTicks(), state.requiredTicks(), state.locked());
+        if (state.locked()) {
             // 与 RVP_ClientSeekerTone 的射手端相同。被锁定的 IR_ALERT 属于另一条链路。
-            var id = state.locked() ? RVP_Sounds.IR_TRACK_ALARM.get().getLocation() : SEARCH;
-            playing = new SimpleSoundInstance(id, SoundSource.PLAYERS, 1F, 1F, SoundInstance.createUnseededRandom(),
-                    state.locked(), 0, SoundInstance.Attenuation.NONE, 0, 0, 0, true);
+            stopInstance();
+            StingerLockSound.tick(true);
+            return;
+        }
+        StingerLockSound.tick(false);
+        if (trigger) {
+            stopInstance();
+            playing = new SimpleSoundInstance(SEARCH, SoundSource.PLAYERS, 1F, 1F, SoundInstance.createUnseededRandom(),
+                    false, 0, SoundInstance.Attenuation.NONE, 0, 0, 0, true);
             Minecraft.getInstance().getSoundManager().play(playing);
         }
     }
@@ -35,6 +40,7 @@ final class JavelinLockSound {
     static void stop() {
         cadence.reset();
         stopInstance();
+        StingerLockSound.tick(false);
     }
 
     private static void stopInstance() {

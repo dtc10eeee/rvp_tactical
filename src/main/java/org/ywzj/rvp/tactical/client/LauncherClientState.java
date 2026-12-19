@@ -4,6 +4,7 @@ import com.github.mcmodderanchor.simplebedrockmodel.v1.common.animation.BedrockA
 import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.BakedModelInstance;
 import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.runtime.BoneState;
 import com.maydaymemory.mae.basic.Pose;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.ywzj.rvp.tactical.compat.LauncherSeeker;
 import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
+import org.ywzj.rvp.tactical.data.EquipmentDisplay;
 import org.ywzj.rvp.tactical.data.LauncherSpec;
 import org.ywzj.rvp.tactical.data.LauncherSpecs;
 import org.ywzj.rvp.tactical.item.EquipmentItem;
@@ -62,6 +64,8 @@ public final class LauncherClientState {
     private static LauncherSpec holsterSpec;
     private static int zoomIndex;
     private static boolean thermalOn;
+    /** 各发射器记住的玩家热成像开关偏好：退镜/收枪只关闭当前后处理，再次开镜时恢复。 */
+    private static final Map<ResourceLocation, Boolean> thermalPreferences = new HashMap<>();
     private static boolean scopeActive;
 
     private static ResourceLocation animDefId;
@@ -82,7 +86,6 @@ public final class LauncherClientState {
     private static LauncherSeeker.LockState lockState;
     private static LauncherSeeker.Result lockResult = LauncherSeeker.Result.NONE;
     private static boolean lockedSoundPlayed;
-    private static long nextSearchSoundNanos;
 
     private static double lockScreenX = -1.0D;
     private static double lockScreenY = -1.0D;
@@ -100,6 +103,12 @@ public final class LauncherClientState {
     /** 开镜视场内敌我目标屏幕坐标（友军/敌军），由渲染事件每帧投影写入。 */
     public record ContactMarker(double x, double y, boolean friendly) {}
 
+    private static final LauncherSprintMotion sprint = new LauncherSprintMotion();
+
+    static LauncherSprintMotion.Offset sprintOffset(EquipmentDisplay display, float partialTick) {
+        return sprint.sample(display, partialTick);
+    }
+
     private LauncherClientState() {}
 
     public static void onCatalogUpdated() {
@@ -112,6 +121,7 @@ public final class LauncherClientState {
         lastFireRequestNanos = 0;
         wasAttackDown = false;
         HipFireReticle.reset();
+        sprint.reset();
         currentDefId = null;
         currentSpec = null;
         currentSlot = -1;
@@ -126,6 +136,7 @@ public final class LauncherClientState {
         holsterSpec = null;
         zoomIndex = 0;
         thermalOn = false;
+        thermalPreferences.clear();
         scopeActive = false;
         animDefId = null;
         animInstance = null;
@@ -138,7 +149,6 @@ public final class LauncherClientState {
         lockScreenValid = false;
         lockBoxValid = false;
         lockedSoundPlayed = false;
-        nextSearchSoundNanos = 0L;
         irBracketScale = 1.1F;
         previousIrScale = 1.1F;
         previousLockProgress = 0.0F;
@@ -168,6 +178,7 @@ public final class LauncherClientState {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
+            sprint.reset();
             JavelinLockSound.stop();
             return;
         }
@@ -260,8 +271,10 @@ public final class LauncherClientState {
                 if (state == AnimState.AIM_IN) {
                     boolean wasActive = scopeActive;
                     scopeActive = elapsedSeconds(stateStartNanos, now) >= scopeReadySeconds();
-                    if (scopeActive && !wasActive && currentSpec.thermalAvailable() && currentSpec.thermalDefaultOn()) {
-                        thermalOn = true;
+                    if (scopeActive && !wasActive) {
+                        // 恢复该发射器上次的热成像偏好；无记录时沿用配置默认值。
+                        thermalOn = currentSpec.thermalAvailable()
+                                && thermalPreferences.getOrDefault(currentDefId, currentSpec.thermalDefaultOn());
                     }
                 } else if (state == AnimState.FIRE) {
                     scopeActive = true;
@@ -295,12 +308,22 @@ public final class LauncherClientState {
             }
         }
 
+        if (!firstPerson || (currentSpec == null && holsterSpec == null)) {
+            sprint.reset();
+        } else {
+            boolean running = player.isSprinting() && player.onGround() && !player.isInWater()
+                    && !player.isFallFlying() && !player.getAbilities().flying && !player.isCrouching();
+            sprint.tick(running, state == AnimState.IDLE && !using && !reloading,
+                    Math.hypot(player.getX() - player.xo, player.getZ() - player.zo));
+        }
         HipFireReticle.tick(player, currentSpec);
         handleInput(mc, player, using, now);
         LauncherSeeker.Result previous = lockResult;
         previousIrScale = irBracketScale;
         updateLock(mc, player, using);
-        JavelinLockSound.tick(loaded && "javelin".equals(soundKind(currentDefId)) ? lockState : null);
+        String lockSoundKind = soundKind(currentDefId);
+        boolean seekerLockTone = "javelin".equals(lockSoundKind) || "fim92".equals(lockSoundKind);
+        JavelinLockSound.tick(loaded && seekerLockTone ? lockState : null);
         boolean continuous = previous.target() != null && previous.target() == lockResult.target()
                 && lockResult.progress() >= previous.progress();
         previousLockProgress = continuous ? previous.progress() : 0.0F;
@@ -333,6 +356,7 @@ public final class LauncherClientState {
     private static void adoptHeld(ItemStack mainStack, @Nullable ResourceLocation heldDef,
                                   @Nullable LauncherSpec heldSpec, int heldSlot, @Nullable UUID heldInstance,
                                   long now) {
+        sprint.reset();
         currentDefId = heldDef;
         currentSpec = heldSpec;
         currentSlot = heldSlot;
@@ -480,6 +504,9 @@ public final class LauncherClientState {
             while (LauncherKeyMappings.THERMAL.consumeClick()) {
                 if (currentSpec.thermalAvailable()) {
                     thermalOn = !thermalOn;
+                    if (currentDefId != null) {
+                        thermalPreferences.put(currentDefId, thermalOn);
+                    }
                 }
             }
         }
@@ -533,13 +560,8 @@ public final class LauncherClientState {
         if (!result.locked()) {
             lockedSoundPlayed = false;
         }
-        long now = animationNow();
         String kind = soundKind(currentDefId);
-        if ("javelin".equals(kind)) return;
-        if (result.state() != null && !result.locked() && now >= nextSearchSoundNanos) {
-            nextSearchSoundNanos = now + 500_000_000L;
-            playUiSound(player, kind, "locking", 0.35F, 1.0F + result.progress() * 0.5F);
-        }
+        if ("javelin".equals(kind) || "fim92".equals(kind)) return;
         if (result.locked() && !lockedSoundPlayed) {
             lockedSoundPlayed = true;
             playUiSound(player, kind, "locked", 0.8F, 1.0F);

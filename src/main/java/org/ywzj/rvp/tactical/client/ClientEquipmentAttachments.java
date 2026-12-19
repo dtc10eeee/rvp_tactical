@@ -111,6 +111,7 @@ public final class ClientEquipmentAttachments {
         ATTACHMENTS.clear();
         ClientEquipmentObbModels.clear();
         org.ywzj.rvp.tactical.data.EquipmentCreativeCatalog.clear();
+        org.ywzj.rvp.tactical.data.EquipmentClientCatalog.clear();
     }
 
     /** 重生/切换维度后实体 ID 空间随 ClientLevel 改变，清空旧挂点；服务端会补发当前维度挂点。 */

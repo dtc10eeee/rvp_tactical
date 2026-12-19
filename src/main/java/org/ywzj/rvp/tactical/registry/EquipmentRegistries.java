@@ -67,11 +67,12 @@ public final class EquipmentRegistries {
     public static final RegistryObject<Item> AMMO_G84 = ITEMS.register("ammo_g84",
             () -> new Item(new Item.Properties().stacksTo(8)));
 
-    /** 专门的“RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；图标沿用 RVP 包自己的 tab 图标。 */
+    /** “RVP 战术道具”创造栏：列出遥控器与当前目录全部道具的预览栈；使用本模组的新版页签图标。 */
     public static final RegistryObject<CreativeModeTab> TACTICAL_TAB = TABS.register("tactical",
             () -> CreativeModeTab.builder()
                     .title(Component.translatable("tab.rvp_gadget.tactical"))
-                    .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(new ResourceLocation("rvp", "textures/tab.png")))
+                    .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(
+                            new ResourceLocation("rvp_gadget", "textures/gui/tab.png")))
                     .displayItems((params, output) -> {
                         output.accept(C4_REMOTE.get());
                         // 目录由服务端发布并同步到客户端；联机时客户端本地目录为空，不能直接读服务端目录单例。

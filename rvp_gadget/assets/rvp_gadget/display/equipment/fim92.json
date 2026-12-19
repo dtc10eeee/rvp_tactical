@@ -14,6 +14,14 @@
         0.8
       ]
     },
+    "first_person_sprint": {
+      "translation": [0.026, -0.21, -0.05],
+      "rotation": [-16.5, 33, 12]
+    },
+    "first_person_stride": {
+      "translation": [0.032, 0.036, 0.018],
+      "rotation": [1.25, -1.85, 2.15]
+    },
     "first_person_right_hand": {
       "translation": [
         0.3648,

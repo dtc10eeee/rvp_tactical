@@ -92,7 +92,7 @@ public final class LauncherFirstPersonRenderer {
         PoseStack pose = event.getPoseStack();
         pose.pushPose();
         try {
-            applyTransform(pose, entry.display(), "first_person_right_hand", instance);
+            applyTransform(pose, entry.display(), instance, event.getPartialTick());
             drawArm(pose, event, player, instance, "hand_r", HumanoidArm.RIGHT);
             drawArm(pose, event, player, instance, "hand_l", HumanoidArm.LEFT);
             EquipmentModelRenderer.render(entry.model(), instance, pose, event.getMultiBufferSource(),
@@ -102,9 +102,9 @@ public final class LauncherFirstPersonRenderer {
         }
     }
 
-    private static void applyTransform(PoseStack pose, EquipmentDisplay display, String context,
-                                       BakedModelInstance instance) {
-        EquipmentDisplay.Transform transform = display.transforms().get(context);
+    private static void applyTransform(PoseStack pose, EquipmentDisplay display,
+                                       BakedModelInstance instance, float partialTick) {
+        EquipmentDisplay.Transform transform = display.transforms().get("first_person_right_hand");
         if (transform == null) {
             return;
         }
@@ -112,6 +112,14 @@ public final class LauncherFirstPersonRenderer {
             double distance = transform.scale() == null ? VIEW_DISTANCE : 1.0;
             pose.translate(transform.translation().x() * distance, transform.translation().y() * distance,
                     transform.translation().z() * distance);
+        }
+        // 绕握持位置旋转，先于模型自身的轴向校正，避免绕相机大幅甩动。
+        var run = LauncherClientState.sprintOffset(display, partialTick);
+        if (run != LauncherSprintMotion.REST) {
+            pose.translate(run.x(), run.y(), run.z());
+            pose.mulPose(Axis.YP.rotationDegrees((float) run.yaw()));
+            pose.mulPose(Axis.XP.rotationDegrees((float) run.pitch()));
+            pose.mulPose(Axis.ZP.rotationDegrees((float) run.roll()));
         }
         if (transform.rotation() != null) {
             pose.mulPose(Axis.XP.rotationDegrees((float) transform.rotation().x()));

@@ -8,8 +8,8 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 
 public final class TacticalNetwork {
 
-    /** 协议 6：发射器状态包新增装填已进行刻数，新增创造栏目录同步包；两端必须同版。 */
-    private static final String PROTOCOL = "6";
+    /** 协议 7：创造栏目录同步包附带非发射器道具的武器元数据（仅服务端展示/提示读取，两端必须同版）。 */
+    private static final String PROTOCOL = "7";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)

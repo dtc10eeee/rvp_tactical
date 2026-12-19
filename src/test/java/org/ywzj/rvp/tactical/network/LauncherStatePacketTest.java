@@ -44,4 +44,16 @@ class LauncherStatePacketTest {
         S2CEquipmentTab.encode(tab, buf);
         assertEquals(tab, S2CEquipmentTab.decode(buf));
     }
+
+    @Test
+    void equipmentTabRoundTripKeepsTooltipMeta() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        S2CEquipmentTab tab = new S2CEquipmentTab(
+                java.util.List.of(new ResourceLocation("rvp_gadget:c4")),
+                java.util.Map.of(new ResourceLocation("rvp_gadget:c4"),
+                        new org.ywzj.rvp.tactical.data.EquipmentClientCatalog.Meta(
+                                new ResourceLocation("rvp_gadget:c4"), true)));
+        S2CEquipmentTab.encode(tab, buf);
+        assertEquals(tab, S2CEquipmentTab.decode(buf));
+    }
 }

@@ -93,6 +93,7 @@ tasks.named('processResources', ProcessResources).configure {
     }
     // 内容包单一来源为工程根 rvp_gadget/；data/ 与 assets/ 直接打进 jar 标准资源路径，
     // 由原版资源栈加载（暂不提供外部扩展包目录/自解压）。
+    from('rvp_gadget/pack.png')
     from('rvp_gadget/data') {
         into 'data'
     }
