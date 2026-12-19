@@ -113,6 +113,26 @@ public final class LauncherClientEvents {
         }
     }
 
+    /** 第三人称视角禁止举镜：直接取消持发射器主手的右键使用，避免进入瞄准/使用状态。 */
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onUseItem(InputEvent.InteractionKeyMappingTriggered event) {
+        if (!event.isUseItem() || event.getHand() != net.minecraft.world.InteractionHand.MAIN_HAND) {
+            return;
+        }
+        var mc = Minecraft.getInstance();
+        var player = mc.player;
+        if (player == null || mc.options.getCameraType().isFirstPerson()) {
+            return;
+        }
+        var stack = player.getMainHandItem();
+        if (stack.getItem() instanceof org.ywzj.rvp.tactical.item.EquipmentItem
+                && org.ywzj.rvp.tactical.data.LauncherSpecs.isLauncher(
+                        org.ywzj.rvp.tactical.item.EquipmentStackData.readDefinitionId(stack).orElse(null))) {
+            event.setSwingHand(false);
+            event.setCanceled(true);
+        }
+    }
+
     @SubscribeEvent
     public static void onComputeFov(ViewportEvent.ComputeFov event) {
         if (event.usedConfiguredFov()) HipFireReticle.fov(event.getFOV());

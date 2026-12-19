@@ -126,7 +126,7 @@ class ProjectContentPackTest {
         assertEquals(0.6D, json("data/rvp_gadget/equipment/c4.json").getAsJsonObject("throw")
                 .get("speed_blocks_per_tick").getAsDouble(), "C4 降速投掷");
         assertEquals(0.6D, weapon.getAsJsonObject("projectile_data").get("velocity").getAsDouble());
-        assertEquals(-0.06D, weapon.getAsJsonObject("projectile_data").get("gravity").getAsDouble(), "C4 增大重力下坠");
+        assertEquals(-0.02D, weapon.getAsJsonObject("projectile_data").get("gravity").getAsDouble(), "C4 减小下坠");
         assertEquals("none", weapon.getAsJsonObject("effects_data").get("trajectory_particle").getAsString(),
                 "C4 不应有飞行尾迹粒子");
         JsonObject deployment = weapon.getAsJsonObject("deployment_data");

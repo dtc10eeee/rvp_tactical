@@ -1,11 +1,16 @@
 package org.ywzj.rvp.tactical.server;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Vec3i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -391,9 +396,11 @@ public final class EquipmentService {
         cooldown.mark(player.getUUID(), ready.definition().id(), ready.gameTime(), ready.definition().cooldownTicks());
         cooldown.prune(ready.gameTime());
         if (entityId != null) {
+            Entity spawned = ready.level().getEntity(entityId);
+            BlockPos position = spawned != null ? spawned.blockPosition() : player.blockPosition();
             ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(),
                     ready.definition().id(), stackData.instance(), entityId,
-                    ready.level().dimension().location(), ready.gameTime()));
+                    ready.level().dimension().location(), ready.gameTime(), position));
         }
         player.displayClientMessage(Component.translatable(
                 ready.definition().kind() == EquipmentKind.CONSUMABLE
@@ -420,10 +427,108 @@ public final class EquipmentService {
         }
         cooldown.mark(player.getUUID(), ready.definition().id(), ready.gameTime(), ready.definition().cooldownTicks());
         cooldown.prune(ready.gameTime());
+        Entity spawned = ready.level().getEntity(outcome.entityId());
+        BlockPos position = spawned != null ? spawned.blockPosition() : player.blockPosition();
         ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), player.getUUID(), ready.definition().id(),
-                stackData.instance(), outcome.entityId(), ready.level().dimension().location(), ready.gameTime()));
+                stackData.instance(), outcome.entityId(), ready.level().dimension().location(), ready.gameTime(),
+                position));
+        enforcePlacementLimit(player, ready.definition());
         player.displayClientMessage(Component.translatable("message.rvp_gadget.deployed"), true);
         return UseResult.ok(outcome.entityId());
+    }
+
+    /** 同一玩家同类别（C4=THROWABLE，地雷=PLACEABLE）超出上限时，移除最早放置的一枚。 */
+    private void enforcePlacementLimit(ServerPlayer player, EquipmentDefinition definition) {
+        int limit = placementLimit(definition);
+        MinecraftServer server = player.getServer();
+        if (limit <= 0 || server == null) {
+            return;
+        }
+        EquipmentCatalog catalog = ServerEquipmentCatalog.current();
+        List<DeliveryLedger.DeliveryLink> sameKind = new ArrayList<>();
+        for (DeliveryLedger.DeliveryLink link : ledger.linksOf(player.getUUID())) {
+            EquipmentDefinition linkDefinition = catalog.definition(link.definitionId()).orElse(null);
+            if (linkDefinition != null && linkDefinition.isNative() && linkDefinition.kind() == definition.kind()) {
+                sameKind.add(link);
+            }
+        }
+        while (sameKind.size() > limit) {
+            removeDeployedBomb(server, sameKind.remove(0), false);
+        }
+    }
+
+    /** 仅原生 C4/地雷参与放置数量限制；0 表示不限制。 */
+    static int placementLimit(EquipmentDefinition definition) {
+        if (definition == null || !definition.isNative()) {
+            return 0;
+        }
+        if (definition.kind() == EquipmentKind.THROWABLE) {
+            return TacticalConfig.maxC4PerPlayer();
+        }
+        if (definition.kind() == EquipmentKind.PLACEABLE) {
+            return TacticalConfig.maxMinesPerPlayer();
+        }
+        return 0;
+    }
+
+    /** 释放者死亡：按服务端配置引爆或移除其名下全部已投放的 C4/地雷。 */
+    public void onOwnerDeath(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return;
+        }
+        boolean c4Explode = TacticalConfig.c4ExplodeOnOwnerDeath();
+        boolean mineExplode = TacticalConfig.mineExplodeOnOwnerDeath();
+        EquipmentCatalog catalog = ServerEquipmentCatalog.current();
+        for (DeliveryLedger.DeliveryLink link : ledger.linksOf(player.getUUID())) {
+            EquipmentDefinition definition = catalog.definition(link.definitionId()).orElse(null);
+            if (definition == null || !definition.isNative()) {
+                continue;
+            }
+            if (definition.kind() == EquipmentKind.THROWABLE) {
+                removeDeployedBomb(server, link, c4Explode);
+            } else if (definition.kind() == EquipmentKind.PLACEABLE) {
+                removeDeployedBomb(server, link, mineExplode);
+            }
+        }
+    }
+
+    /**
+     * 移除一枚已投放弹药并撤销账本关联；区块未加载时按记录位置补加载再移除，
+     * 确保客户端同步收到实体销毁/爆炸包。explode=true 时委托 RVP 原生起爆链。
+     */
+    private boolean removeDeployedBomb(MinecraftServer server, DeliveryLedger.DeliveryLink link, boolean explode) {
+        ledger.unlink(link.owner(), link.entityId());
+        ServerLevel level = findLevel(server, link.dimension());
+        if (level == null) {
+            return false;
+        }
+        Entity entity = level.getEntity(link.entityId());
+        if (entity == null && !BlockPos.ZERO.equals(link.position()) && !level.hasChunkAt(link.position())) {
+            level.getChunkAt(link.position());
+            entity = level.getEntity(link.entityId());
+        }
+        if (entity == null) {
+            return false;
+        }
+        if (explode) {
+            if (!RVPEquipmentAdapter.detonate(level, link.entityId())) {
+                entity.discard();
+            }
+        } else {
+            entity.discard();
+        }
+        return true;
+    }
+
+    @Nullable
+    private static ServerLevel findLevel(MinecraftServer server, ResourceLocation dimension) {
+        for (ServerLevel level : server.getAllLevels()) {
+            if (level.dimension().location().equals(dimension)) {
+                return level;
+            }
+        }
+        return null;
     }
 
     /**

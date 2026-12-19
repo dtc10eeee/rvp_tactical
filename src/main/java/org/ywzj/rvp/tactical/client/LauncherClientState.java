@@ -219,9 +219,21 @@ public final class LauncherClientState {
             }
         }
 
+        boolean firstPerson = mc.options.getCameraType().isFirstPerson();
+        if (!firstPerson && currentSpec != null && player.isUsingItem()
+                && player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
+            // 第三人称不允许开镜：退出瞄准并通知服务端松开使用键。
+            if (mc.gameMode != null) {
+                mc.gameMode.releaseUsingItem(player);
+            }
+        }
         // 服务端同步物品栈 NBT 会替换主手 ItemStack 对象，不能用引用相等判断使用手别。
-        boolean using = player.isUsingItem() && player.getUsedItemHand() == InteractionHand.MAIN_HAND
+        boolean using = firstPerson && player.isUsingItem()
+                && player.getUsedItemHand() == InteractionHand.MAIN_HAND
                 && currentSpec != null;
+        if (!firstPerson) {
+            scopeActive = false;
+        }
         if (currentSpec != null) {
             mode = mode == null || currentSpec.mode(mode) == null ? LauncherStackData.getMode(mainStack, currentSpec) : mode;
             if (reloading) {
@@ -684,7 +696,8 @@ public final class LauncherClientState {
 
     public static boolean isScopeActive() {
         var player = Minecraft.getInstance().player;
-        return scopeActive && currentSpec != null && player != null && !mounted(player);
+        return scopeActive && currentSpec != null && player != null && !mounted(player)
+                && Minecraft.getInstance().options.getCameraType().isFirstPerson();
     }
 
     public static boolean thermalOn() {

@@ -285,10 +285,11 @@ public final class DeployedOrientationHandler {
         if (!outcome.spawned() || outcome.entityId() == null) {
             return false;
         }
+        BlockPos oldPosition = bomb.blockPosition();
         bomb.discard();
         ledger.unlink(link.owner(), oldId);
         ledger.link(new DeliveryLedger.DeliveryLink(ledger.nextOperationId(), link.owner(), link.definitionId(),
-                link.instanceId(), outcome.entityId(), link.dimension(), level.getGameTime()));
+                link.instanceId(), outcome.entityId(), link.dimension(), level.getGameTime(), oldPosition));
         return true;
     }
 

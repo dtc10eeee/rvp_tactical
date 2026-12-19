@@ -5,7 +5,7 @@
   "velocity": 0.6,
   "projectile_data": {
     "velocity": 0.6,
-    "gravity": -0.06
+    "gravity": -0.02
   },
   "inaccuracy": 0,
   "life": 12000,

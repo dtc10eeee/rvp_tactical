@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 
 /**
@@ -23,9 +24,16 @@ public final class DeliveryLedger {
      * @param entityId     RVP 原生实体 UUID
      * @param dimension    投放时所在维度
      * @param tick         投放时世界游戏刻
+     * @param position     投放时所在方块位置，用于区块未加载时找回并移除该实体
      */
     public record DeliveryLink(long operationId, UUID owner, ResourceLocation definitionId,
-                               UUID instanceId, UUID entityId, ResourceLocation dimension, long tick) {
+                               UUID instanceId, UUID entityId, ResourceLocation dimension, long tick,
+                               BlockPos position) {
+
+        public DeliveryLink(long operationId, UUID owner, ResourceLocation definitionId,
+                            UUID instanceId, UUID entityId, ResourceLocation dimension, long tick) {
+            this(operationId, owner, definitionId, instanceId, entityId, dimension, tick, BlockPos.ZERO);
+        }
     }
 
     private final Map<UUID, List<DeliveryLink>> byOwner = new HashMap<>();

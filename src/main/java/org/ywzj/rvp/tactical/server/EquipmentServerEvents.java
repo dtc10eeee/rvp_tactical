@@ -129,12 +129,13 @@ public final class EquipmentServerEvents {
         DeployedOrientationHandler.clearRuntimeState();
     }
 
-    /** 玩家死亡时中止装填并退还预扣弹药（在掉落物品前放回背包，随死亡掉落保存）。 */
+    /** 玩家死亡时中止装填并退还预扣弹药（在掉落物品前放回背包，随死亡掉落保存），并按配置处理其已投放弹药。 */
     @SubscribeEvent
     public static void onLivingDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && !player.level().isClientSide()) {
             LauncherService.INSTANCE.clearPlayer(player);
             LauncherDesignation.clear(player.getUUID());
+            EquipmentService.INSTANCE.onOwnerDeath(player);
         }
     }
 
