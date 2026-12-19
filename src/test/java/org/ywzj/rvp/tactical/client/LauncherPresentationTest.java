@@ -549,6 +549,43 @@ class LauncherPresentationTest {
     }
 
     @Test
+    void launcherMovementPenaltyAndWeaponTuning() throws Exception {
+        for (String id : List.of("fim92", "hvm2", "m72a1")) {
+            var spec = EquipmentCodec.decodeLauncher(id,
+                    read("data/rvp_gadget/equipment/" + id + ".json").getAsJsonObject("launcher").toString());
+            assertEquals(0.8D, spec.moveSpeedFactor(), 1.0E-9D, id + " 手持减速 20%");
+        }
+        for (String id : List.of("javelin", "pzf3", "sraw", "g84")) {
+            var spec = EquipmentCodec.decodeLauncher(id,
+                    read("data/rvp_gadget/equipment/" + id + ".json").getAsJsonObject("launcher").toString());
+            assertEquals(0.7D, spec.moveSpeedFactor(), 1.0E-9D, id + " 手持减速 30%");
+        }
+        var sraw = read("data/rvp_gadget/weapons/sraw_round.json").getAsJsonObject("projectile_data");
+        assertEquals(0.12D, sraw.getAsJsonObject("turning_factor").get("[[1,inf]]").getAsDouble(), 1.0E-9D);
+        assertEquals(10.0D, sraw.get("rvp_maxg").getAsDouble(), 1.0E-9D);
+        assertEquals(3.0D, sraw.get("rvp_turn_rate_limit").getAsDouble(), 1.0E-9D);
+        var g84 = read("data/rvp_gadget/weapons/g84_round.json");
+        var g84Projectile = g84.getAsJsonObject("projectile_data");
+        assertEquals(0.12D, g84Projectile.getAsJsonObject("turning_factor").get("[[1,inf]]").getAsDouble(), 1.0E-9D);
+        assertEquals(10.0D, g84Projectile.get("rvp_maxg").getAsDouble(), 1.0E-9D);
+        assertEquals(0.8D, g84Projectile.get("rvp_turn_rate_limit").getAsDouble(), 1.0E-9D);
+        var g84Guidance = g84.getAsJsonObject("guidance_data");
+        assertEquals(1, g84Guidance.get("hitl_max_turn_deg_per_tick").getAsInt());
+        var videoModes = g84Guidance.getAsJsonArray("hitl_video_modes");
+        assertEquals(1, videoModes.size());
+        assertEquals("BW", videoModes.get(0).getAsString());
+        for (var factor : List.of(
+                g84.getAsJsonObject("collision_data").getAsJsonObject("direct_damage_factor"),
+                g84.getAsJsonObject("detonate_data").getAsJsonObject("explosion_data")
+                        .getAsJsonObject("explosion_damage_factor"))) {
+            assertEquals(1.0D, factor.get("vehicle_default").getAsDouble(), 1.0E-9D);
+            var vehicles = factor.getAsJsonObject("vehicles");
+            assertEquals(0.5D, vehicles.get("ywzj_vehicle:rotary_wing_vehicle").getAsDouble(), 1.0E-9D);
+            assertEquals(0.5D, vehicles.get("ywzj_vehicle:fixed_wing_vehicle").getAsDouble(), 1.0E-9D);
+        }
+    }
+
+    @Test
     void newLauncherPayloadsAndHandheldView() throws Exception {
         var g84Launcher = EquipmentCodec.decodeLauncher("g84",
                 read("data/rvp_gadget/equipment/g84.json").getAsJsonObject("launcher").toString());

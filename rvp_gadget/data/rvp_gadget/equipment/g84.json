@@ -67,6 +67,7 @@
         "day": "rvp_gadget:textures/gui/launcher/pzf3_optic.png"
       }
     },
-    "require_scope": true
+    "require_scope": true,
+    "move_speed_factor": 0.7
   }
 }

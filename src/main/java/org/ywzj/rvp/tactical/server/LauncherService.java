@@ -17,6 +17,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
@@ -44,6 +47,9 @@ public final class LauncherService {
 
     public static final LauncherService INSTANCE = new LauncherService();
     private static final Logger LOGGER = LogManager.getLogger("rvp_gadget");
+    /** 手持发射器步行减速修饰符固定 UUID，切换物品或武器时原地更新/移除，不叠加。 */
+    private static final UUID MOVE_SPEED_MODIFIER_ID = UUID.fromString("8f5b1a92-6c2e-4c5e-bdf1-2a92f1c7d3a4");
+    private static final String MOVE_SPEED_MODIFIER_NAME = "rvp_gadget.launcher_weight";
 
     /** 装填按“玩家 + 物品槽位”隔离，槽位里记录开填时的武器实例 UUID，防止切到同型发射器后错填到另一把。 */
     private record ReloadKey(UUID player, int slot) {}
@@ -257,6 +263,7 @@ public final class LauncherService {
     public void tick(MinecraftServer server) {
         tickReloads(server);
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            applyHeldMoveSpeed(player);
             if (player.isPassenger()) {
                 // 只中止战术道具的使用，保留载具自身的按键与其它物品状态。
                 if (player.getUseItem().getItem() instanceof EquipmentItem) player.stopUsingItem();
@@ -273,6 +280,38 @@ public final class LauncherService {
         if (!lockStates.isEmpty()) {
             lockStates.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
         }
+    }
+
+    /** 主手持有发射器时按配置的 move_speed_factor 施加步行减速；未持有/系数 1 时移除。 */
+    private static void applyHeldMoveSpeed(ServerPlayer player) {
+        double factor = 1.0D;
+        ItemStack main = player.getMainHandItem();
+        if (main.getItem() instanceof EquipmentItem) {
+            LauncherSpec spec = EquipmentStackData.readDefinitionId(main).flatMap(LauncherSpecs::get).orElse(null);
+            if (spec != null) {
+                factor = spec.moveSpeedFactor();
+            }
+        }
+        AttributeInstance attribute = player.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (attribute == null) {
+            return;
+        }
+        AttributeModifier existing = attribute.getModifier(MOVE_SPEED_MODIFIER_ID);
+        if (factor >= 0.9999D) {
+            if (existing != null) {
+                attribute.removeModifier(MOVE_SPEED_MODIFIER_ID);
+            }
+            return;
+        }
+        double amount = factor - 1.0D;
+        if (existing != null && Math.abs(existing.getAmount() - amount) < 1.0E-6D) {
+            return;
+        }
+        if (existing != null) {
+            attribute.removeModifier(MOVE_SPEED_MODIFIER_ID);
+        }
+        attribute.addTransientModifier(new AttributeModifier(MOVE_SPEED_MODIFIER_ID, MOVE_SPEED_MODIFIER_NAME,
+                amount, AttributeModifier.Operation.MULTIPLY_TOTAL));
     }
 
     private void trackMotion(ServerPlayer player) {

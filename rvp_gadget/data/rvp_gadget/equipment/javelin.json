@@ -92,6 +92,7 @@
           "crosshair_from": 0.5
         }
       }
-    }
+    },
+    "move_speed_factor": 0.7
   }
 }

@@ -19,7 +19,7 @@ final class LauncherCodec {
     private static final Set<String> KEYS = Set.of(
             "fire_modes", "default_mode", "magazine_size", "reload_ticks", "fire_interval_ticks", "prepare_ticks",
             "ammo_item", "zoom_levels", "default_zoom_index", "thermal", "lock", "muzzle_offset", "backblast",
-            "animations", "ui", "hip_fire", "require_scope");
+            "animations", "ui", "hip_fire", "require_scope", "move_speed_factor");
     /** 基础散布、移动增量和腾空增量，均为度。 */
     private static final Set<String> HIP_FIRE_KEYS = Set.of("base", "movement", "airborne");
     private static final Set<String> MODE_KEYS = Set.of("id", "name_key", "rvp_weapon", "min_range", "laser_designator", "command_guidance");
@@ -235,9 +235,10 @@ final class LauncherCodec {
         }
         boolean requireScope = obj.has("require_scope")
                 && JsonAccess.requireBoolean(origin, basePath, obj, "require_scope");
+        double moveSpeedFactor = doubleField(origin, basePath, obj, "move_speed_factor", 0.05, 1.0, 1.0D);
         return new LauncherSpec(modes, defaultMode, magazine, reloadTicks, fireInterval, prepareTicks, ammoItem,
                 zoomLevels, defaultZoom, thermalAvailable, thermalDefaultOn, lockRequired, lockTargets, hip,
-                muzzle, backblast, new LauncherSpec.AnimationSpec(clips, events), ui, requireScope);
+                muzzle, backblast, new LauncherSpec.AnimationSpec(clips, events), ui, requireScope, moveSpeedFactor);
     }
 
     private static LauncherSpec.Vec3 decodeVec3(String origin, String path, JsonElement element) {
@@ -450,6 +451,9 @@ final class LauncherCodec {
         }
         if (spec.requireScope()) {
             obj.addProperty("require_scope", true);
+        }
+        if (spec.moveSpeedFactor() != 1.0D) {
+            obj.addProperty("move_speed_factor", spec.moveSpeedFactor());
         }
         return obj;
     }

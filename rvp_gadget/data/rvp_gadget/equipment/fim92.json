@@ -79,6 +79,7 @@
           "pulse_period_ticks": 10
         }
       }
-    }
+    },
+    "move_speed_factor": 0.8
   }
 }

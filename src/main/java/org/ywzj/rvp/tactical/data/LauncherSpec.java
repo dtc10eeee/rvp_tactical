@@ -25,7 +25,8 @@ public record LauncherSpec(
         Backblast backblast,
         AnimationSpec animations,
         UiSpec ui,
-        boolean requireScope) {
+        boolean requireScope,
+        double moveSpeedFactor) {
 
     /** 标枪：MCHR javelin.png 窗口裁片居中放大 + javelin2.png 状态小图标。 */
     public static final String LAYOUT_CLU = "clu";

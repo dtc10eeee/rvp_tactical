@@ -25,12 +25,14 @@
     "rotate_to_motion": true,
     "max_speed": 2,
     "turning_factor": {
-      "[[1,inf]]": 1
+      "[[1,inf]]": 0.12
     },
     "rvp_aero_steering": true,
     "rvp_attack_angle_limit_deg": 60,
     "self_destruct_distance": 512,
-    "self_destruct_explode": true
+    "self_destruct_explode": true,
+    "rvp_maxg": 10.0,
+    "rvp_turn_rate_limit": 0.8
   },
   "fuse_data": {
     "entity_collision_safe_tick": 0,
@@ -45,7 +47,7 @@
     "guidance_tick_range": "[[1,inf]]",
     "guidance_target_distance_range": "[[0,512]]",
     "max_guidance_angle": 45,
-    "hitl_max_turn_deg_per_tick": 2,
+    "hitl_max_turn_deg_per_tick": 1,
     "hitl_max_control_dist": 512,
     "hitl_remote_view": {
       "enabled": true,
@@ -58,7 +60,6 @@
     },
     "hitl_max_control_tick": 600,
     "hitl_video_modes": [
-      "COLOR",
       "BW"
     ],
     "hitl_right_click_detonate": true
@@ -75,13 +76,24 @@
       "damage": 40,
       "radius": 5,
       "destroy_block": true,
-      "proximity_fuze": false
+      "proximity_fuze": false,
+      "explosion_damage_factor": {
+        "vehicle_default": 1.0,
+        "vehicles": {
+          "ywzj_vehicle:rotary_wing_vehicle": 0.5,
+          "ywzj_vehicle:fixed_wing_vehicle": 0.5
+        }
+      }
     }
   },
   "collision_data": {
     "direct_damage": 400,
     "direct_damage_factor": {
-      "vehicle_default": 1.0
+      "vehicle_default": 1.0,
+      "vehicles": {
+        "ywzj_vehicle:rotary_wing_vehicle": 0.5,
+        "ywzj_vehicle:fixed_wing_vehicle": 0.5
+      }
     }
   },
   "name_CN": "G84 视频制导导弹",

@@ -66,6 +66,7 @@
       "scope": {
         "layout": "iron"
       }
-    }
+    },
+    "move_speed_factor": 0.8
   }
 }
