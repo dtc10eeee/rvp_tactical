@@ -73,6 +73,8 @@ public final class EquipmentReloadListener
             }
             ServerEquipmentCatalog.publish(catalog);
             ServerWeaponTraits.publish(prepared.weaponTraits());
+            org.ywzj.rvp.tactical.data.EquipmentCreativeCatalog.publish(
+                    org.ywzj.rvp.tactical.data.EquipmentCreativeCatalog.visibleIds(catalog));
             Map<ResourceLocation, org.ywzj.rvp.tactical.data.LauncherSpec> launcherSpecs = new LinkedHashMap<>();
             for (EquipmentDefinition definition : catalog.definitions().values()) {
                 if (definition.launcher() != null) {

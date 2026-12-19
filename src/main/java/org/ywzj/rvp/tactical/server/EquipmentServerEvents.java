@@ -21,6 +21,7 @@ import org.ywzj.rvp.tactical.compat.RVPEquipmentAdapter;
 import org.ywzj.rvp.tactical.data.EquipmentCatalog;
 import org.ywzj.rvp.tactical.data.EquipmentDefinition;
 import org.ywzj.rvp.tactical.network.S2CEquipmentObbMap;
+import org.ywzj.rvp.tactical.network.S2CEquipmentTab;
 import org.ywzj.rvp.tactical.network.S2CLauncherCatalog;
 import org.ywzj.rvp.tactical.network.TacticalNetwork;
 
@@ -59,12 +60,15 @@ public final class EquipmentServerEvents {
         S2CEquipmentObbMap message = new S2CEquipmentObbMap(mapping, placeables, definitionsByWeapon);
         S2CLauncherCatalog launcherCatalog = S2CLauncherCatalog.fromSpecs(
                 org.ywzj.rvp.tactical.data.LauncherSpecs.all());
+        S2CEquipmentTab equipmentTab = S2CEquipmentTab.fromCatalog(ServerEquipmentCatalog.current());
         if (event.getPlayer() != null) {
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), message);
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), launcherCatalog);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(event::getPlayer), equipmentTab);
         } else {
             TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), message);
             TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), launcherCatalog);
+            TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), equipmentTab);
         }
     }
 
@@ -75,6 +79,8 @@ public final class EquipmentServerEvents {
             EquipmentAttachments.syncAllTo(player);
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                     S2CLauncherCatalog.fromSpecs(org.ywzj.rvp.tactical.data.LauncherSpecs.all()));
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                    S2CEquipmentTab.fromCatalog(ServerEquipmentCatalog.current()));
         }
     }
 
@@ -84,6 +90,8 @@ public final class EquipmentServerEvents {
             EquipmentAttachments.syncAllTo(player);
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
                     S2CLauncherCatalog.fromSpecs(org.ywzj.rvp.tactical.data.LauncherSpecs.all()));
+            TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                    S2CEquipmentTab.fromCatalog(ServerEquipmentCatalog.current()));
         }
     }
 
@@ -101,11 +109,17 @@ public final class EquipmentServerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             LauncherDesignation.clear(player.getUUID());
             LauncherService.INSTANCE.clearMotion(player.getUUID());
+            // 客户端切换维度会清空旧挂点，补发玩家新维度内仍存活的载具贴附挂点。
+            EquipmentAttachments.syncAllTo(player);
         }
     }
 
     @SubscribeEvent
     public static void onStop(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        // 停服前先为在线玩家结束装填并退还预扣弹药，再清空静态表。
+        for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+            LauncherService.INSTANCE.clearPlayer(player);
+        }
         LauncherDesignation.clearAll();
         LauncherService.INSTANCE.clearAll();
         EquipmentService.INSTANCE.clearRuntimeState();
@@ -113,6 +127,15 @@ public final class EquipmentServerEvents {
         EquipmentVehicleInteractHandler.clearRuntimeState();
         DeployedAmmoHitHandler.clearRuntimeState();
         DeployedOrientationHandler.clearRuntimeState();
+    }
+
+    /** 玩家死亡时中止装填并退还预扣弹药（在掉落物品前放回背包，随死亡掉落保存）。 */
+    @SubscribeEvent
+    public static void onLivingDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !player.level().isClientSide()) {
+            LauncherService.INSTANCE.clearPlayer(player);
+            LauncherDesignation.clear(player.getUUID());
+        }
     }
 
     @SubscribeEvent

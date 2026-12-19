@@ -1,6 +1,5 @@
 package org.ywzj.rvp.tactical.registry;
 
-import java.util.Comparator;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -19,7 +18,7 @@ import org.ywzj.rvp.tactical.entity.PlacedDeviceEntity;
 import org.ywzj.rvp.tactical.item.EquipmentItem;
 import org.ywzj.rvp.tactical.item.EquipmentStackData;
 import org.ywzj.rvp.tactical.item.RemoteDetonatorItem;
-import org.ywzj.rvp.tactical.server.ServerEquipmentCatalog;
+import org.ywzj.rvp.tactical.data.EquipmentCreativeCatalog;
 
 public final class EquipmentRegistries {
 
@@ -75,15 +74,12 @@ public final class EquipmentRegistries {
                     .icon(() -> AllItems.PLAIN_TEXTURE_ITEM.get().createInstance(new ResourceLocation("rvp", "textures/tab.png")))
                     .displayItems((params, output) -> {
                         output.accept(C4_REMOTE.get());
-                        ServerEquipmentCatalog.current().definitions().values().stream()
-                                .filter(definition -> !definition.hidden())
-                                .map(definition -> definition.id())
-                                .sorted(Comparator.comparing(ResourceLocation::toString))
-                                .forEach(id -> {
-                                    ItemStack stack = new ItemStack(EQUIPMENT.get());
-                                    EquipmentStackData.write(stack, EquipmentStackData.preview(id));
-                                    output.accept(stack);
-                                });
+                        // 目录由服务端发布并同步到客户端；联机时客户端本地目录为空，不能直接读服务端目录单例。
+                        EquipmentCreativeCatalog.entries().forEach(id -> {
+                            ItemStack stack = new ItemStack(EQUIPMENT.get());
+                            EquipmentStackData.write(stack, EquipmentStackData.preview(id));
+                            output.accept(stack);
+                        });
                         output.accept(AMMO_FIM92.get());
                         output.accept(AMMO_JAVELIN.get());
                         output.accept(AMMO_HVM2.get());

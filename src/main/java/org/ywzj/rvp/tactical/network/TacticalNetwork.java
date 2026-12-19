@@ -8,8 +8,8 @@ import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 
 public final class TacticalNetwork {
 
-    /** 协议 5：发射器状态包新增装填已进行刻数；两端必须同版。 */
-    private static final String PROTOCOL = "5";
+    /** 协议 6：发射器状态包新增装填已进行刻数，新增创造栏目录同步包；两端必须同版。 */
+    private static final String PROTOCOL = "6";
     public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
             .named(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "main"))
             .networkProtocolVersion(() -> PROTOCOL)
@@ -59,6 +59,11 @@ public final class TacticalNetwork {
                 .encoder(S2CCounterBatteryMarkers::encode)
                 .decoder(S2CCounterBatteryMarkers::decode)
                 .consumerMainThread(S2CCounterBatteryMarkers::handle)
+                .add();
+        CHANNEL.messageBuilder(S2CEquipmentTab.class, 7, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(S2CEquipmentTab::encode)
+                .decoder(S2CEquipmentTab::decode)
+                .consumerMainThread(S2CEquipmentTab::handle)
                 .add();
     }
 }

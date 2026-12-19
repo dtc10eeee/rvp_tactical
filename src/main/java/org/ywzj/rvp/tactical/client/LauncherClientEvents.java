@@ -345,4 +345,14 @@ public final class LauncherClientEvents {
         contactScanTime = Long.MIN_VALUE;
         contactScanRange = -1.0D;
     }
+
+    /** 重生或切换维度会替换 LocalPlayer/ClientLevel，清空本地发射器展示状态并等待服务端状态包重建。 */
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        thermalActiveFaked = false;
+        LauncherClientState.reset();
+        contactCandidates = List.of();
+        contactScanTime = Long.MIN_VALUE;
+        contactScanRange = -1.0D;
+    }
 }

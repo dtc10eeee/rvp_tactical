@@ -119,6 +119,8 @@ public final class LauncherClientState {
         mode = "";
         loaded = true;
         reloading = false;
+        reloadTotalTicks = 0;
+        reloadSoundPending = false;
         state = AnimState.IDLE;
         holsterDefId = null;
         holsterSpec = null;
@@ -130,11 +132,16 @@ public final class LauncherClientState {
         animatedEntry = null;
         activeAnimation = null;
         animClipKey = "";
+        framePhase = 0;
         lockState = null;
         lockResult = LauncherSeeker.Result.NONE;
         lockScreenValid = false;
         lockBoxValid = false;
+        lockedSoundPlayed = false;
+        nextSearchSoundNanos = 0L;
         irBracketScale = 1.1F;
+        previousIrScale = 1.1F;
+        previousLockProgress = 0.0F;
         contacts = List.of();
     }
 
@@ -445,17 +452,15 @@ public final class LauncherClientState {
     }
 
     private static void handleInput(Minecraft mc, LocalPlayer player, boolean using, long now) {
-        boolean holdingLauncher = currentSpec != null;
-        if (!holdingLauncher && state != AnimState.HOLSTER) {
+        if (currentSpec == null) {
+            // 未持有发射器（含收枪动画期间）清空 Z/X/N/R 点击队列，避免切回后补发上一次按键。
+            LauncherKeyMappings.discardClicks();
             wasAttackDown = mc.options.keyAttack.isDown();
             return;
         }
         boolean attackDown = mc.options.keyAttack.isDown() && mc.screen == null;
         boolean attackPressed = attackDown && !wasAttackDown;
         wasAttackDown = attackDown;
-        if (state == AnimState.HOLSTER || currentSpec == null) {
-            return;
-        }
         if (scopeActive) {
             while (LauncherKeyMappings.ZOOM.consumeClick()) {
                 zoomIndex = (zoomIndex + 1) % currentSpec.zoomLevels().size();
@@ -473,6 +478,9 @@ public final class LauncherClientState {
         }
         while (LauncherKeyMappings.RELOAD.consumeClick()) {
             if (!loaded && !reloading) {
+                TacticalNetwork.CHANNEL.sendToServer(new C2SLauncherAction(C2SLauncherAction.Action.RELOAD));
+            } else if (reloading && reloadProgress() >= 1.0D) {
+                // 超过预计完成时间仍停在换弹：请求服务端补发状态或重新装填，避免卡在 100%。
                 TacticalNetwork.CHANNEL.sendToServer(new C2SLauncherAction(C2SLauncherAction.Action.RELOAD));
             }
         }
@@ -605,6 +613,12 @@ public final class LauncherClientState {
                 lockedSoundPlayed = false;
             }
             case SYNC -> {
+                // SYNC 表示服务端当前不在装填：清掉客户端可能残留的换弹状态，再按提示的装填态显示。
+                reloading = false;
+                reloadSoundPending = false;
+                if (state == AnimState.RELOAD) {
+                    startState(AnimState.IDLE, now);
+                }
             }
         }
     }

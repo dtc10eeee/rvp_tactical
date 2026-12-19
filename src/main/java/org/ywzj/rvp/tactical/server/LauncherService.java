@@ -442,7 +442,8 @@ public final class LauncherService {
     /** 保持右键使用即发布信号，发射后空筒也继续更新，换物品、换模式或装填即停止。 */
     private void updateDesignation(ServerPlayer player) {
         if (player.isAlive() && !player.isPassenger() && !player.isSpectator() && player.isUsingItem()) {
-            HeldLauncher held = resolveHeld(player, player.getUsedItemHand(), player.getUseItem());
+            InteractionHand hand = player.getUsedItemHand();
+            HeldLauncher held = resolveHeld(player, hand, player.getItemInHand(hand));
             if (held != null && !isReloadingStack(player.getUUID(), held)
                     && player.getTicksUsingItem() >= held.spec().prepareTicks()) {
                 var spec = held.spec();

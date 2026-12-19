@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.network.PacketDistributor;
@@ -30,7 +32,8 @@ public final class EquipmentAttachments {
     public record SnapHint(Vec3 localPos, Vec3 localNormal, Vec3 localApproach) {}
 
     public record Attachment(UUID bombUuid, int bombEntityId, UUID hostUuid, int hostEntityId,
-                             ResourceLocation definitionId, String baseBoneName, Vec3 offsetFromBone,
+                             ResourceLocation definitionId, ResourceLocation dimension,
+                             String baseBoneName, Vec3 offsetFromBone,
                              float selfXRot, float selfYRot, float selfZRot, float scale,
                              @Nullable SnapHint snapHint) {
     }
@@ -49,10 +52,10 @@ public final class EquipmentAttachments {
                               String baseBoneName, Vec3 offsetFromBone,
                               float selfXRot, float selfYRot, float selfZRot, float scale) {
         Attachment attachment = new Attachment(bomb.getUUID(), bomb.getId(), host.getUUID(), host.getId(),
-                definitionId, baseBoneName == null ? "" : baseBoneName,
+                definitionId, bomb.level().dimension().location(), baseBoneName == null ? "" : baseBoneName,
                 offsetFromBone == null ? Vec3.ZERO : offsetFromBone,
                 selfXRot, selfYRot, selfZRot, scale, null);
-        registerAndBroadcast(attachment);
+        registerAndBroadcast(bomb, attachment);
     }
 
     /**
@@ -92,8 +95,8 @@ public final class EquipmentAttachments {
                 new Vec3(localPos.x, localPos.y, localPos.z),
                 new Vec3(localNormal.x, localNormal.y, localNormal.z),
                 new Vec3(localApproach.x, localApproach.y, localApproach.z));
-        registerAndBroadcast(new Attachment(bomb.getUUID(), bomb.getId(), host.getUUID(), host.getId(),
-                definitionId, "", Vec3.ZERO, 0.0F, 0.0F, 0.0F, 1.0F, hint));
+        registerAndBroadcast(bomb, new Attachment(bomb.getUUID(), bomb.getId(), host.getUUID(), host.getId(),
+                definitionId, bomb.level().dimension().location(), "", Vec3.ZERO, 0.0F, 0.0F, 0.0F, 1.0F, hint));
     }
 
     /** 仅保留仍存活的弹体挂点，其余广播移除（弹体被引爆/移除/消失时调用）。 */
@@ -108,20 +111,41 @@ public final class EquipmentAttachments {
                 continue;
             }
             iterator.remove();
-            TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(),
+            broadcastToDimension(entry.getValue().dimension(),
                     S2CEquipmentAttachment.remove(entry.getValue().bombEntityId()));
         }
     }
 
     public static void syncAllTo(ServerPlayer player) {
+        ResourceLocation dimension = player.serverLevel().dimension().location();
         for (Attachment attachment : ATTACHMENTS.values()) {
+            // 实体 ID 仅在各自维度内唯一，跨维度挂点不能发给不在该维度的玩家。
+            if (!dimension.equals(attachment.dimension())) {
+                continue;
+            }
             TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packetOf(attachment));
         }
     }
 
-    private static void registerAndBroadcast(Attachment attachment) {
+    private static void registerAndBroadcast(RVP_BombEntity bomb, Attachment attachment) {
         ATTACHMENTS.put(attachment.bombUuid(), attachment);
-        TacticalNetwork.CHANNEL.send(PacketDistributor.ALL.noArg(), packetOf(attachment));
+        if (bomb.level() instanceof ServerLevel level) {
+            for (ServerPlayer player : level.players()) {
+                TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packetOf(attachment));
+            }
+        }
+    }
+
+    private static void broadcastToDimension(ResourceLocation dimension, S2CEquipmentAttachment message) {
+        MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server == null) {
+            return;
+        }
+        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+            if (player.serverLevel().dimension().location().equals(dimension)) {
+                TacticalNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), message);
+            }
+        }
     }
 
     private static S2CEquipmentAttachment packetOf(Attachment attachment) {

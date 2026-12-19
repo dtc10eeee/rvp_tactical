@@ -306,7 +306,7 @@ public final class EquipmentService {
         if (!(player.level() instanceof ServerLevel level)) {
             return Preparation.fail(UseResult.failed(Failure.NOT_READY));
         }
-        long gameTime = level.getGameTime();
+        long gameTime = ServerClock.now(level);
         if (!cooldown.ready(player.getUUID(), definition.id(), gameTime)) {
             long remaining = cooldown.remaining(player.getUUID(), definition.id(), gameTime);
             player.displayClientMessage(Component.translatable("message.rvp_gadget.cooldown",
@@ -447,7 +447,7 @@ public final class EquipmentService {
                 continue;
             }
             if (level.getEntity(link.entityId()) == null) {
-                ledger.unlink(player.getUUID(), link.entityId());
+                // 区块未加载时实体查询为空属于正常卸载，保留关联；真正移除的关联由部署维护器回收。
                 continue;
             }
             boolean detonated = RVPEquipmentAdapter.detonate(level, link.entityId());

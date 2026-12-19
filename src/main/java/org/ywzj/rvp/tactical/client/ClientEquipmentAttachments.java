@@ -109,5 +109,13 @@ public final class ClientEquipmentAttachments {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ATTACHMENTS.clear();
+        ClientEquipmentObbModels.clear();
+        org.ywzj.rvp.tactical.data.EquipmentCreativeCatalog.clear();
+    }
+
+    /** 重生/切换维度后实体 ID 空间随 ClientLevel 改变，清空旧挂点；服务端会补发当前维度挂点。 */
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        ATTACHMENTS.clear();
     }
 }

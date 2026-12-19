@@ -37,6 +37,12 @@ public final class CounterBatteryMapOverlay {
         CounterBatteryClientState.clear();
     }
 
+    /** 重生或切换维度会替换客户端等级/维度，清掉旧标记；服务端随后补发新维度快照。 */
+    @SubscribeEvent
+    public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
+        CounterBatteryClientState.clear();
+    }
+
     @SubscribeEvent
     public static void onScreenRenderPost(ScreenEvent.Render.Post event) {
         if (!(event.getScreen() instanceof RVP_TacticalMapScreen map)) {

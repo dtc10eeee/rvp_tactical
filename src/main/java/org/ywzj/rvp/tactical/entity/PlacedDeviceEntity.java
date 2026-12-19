@@ -69,7 +69,8 @@ public class PlacedDeviceEntity extends Entity {
     private int apsAmmo;
     private int apsReloadProgress;
     private int apsCooldownTicks;
-    private int motionNextAlertTick;
+    private long motionNextAlertTime;
+    private long despawnTime;
     @Nullable
     private Entity sentryTarget;
 
@@ -176,9 +177,15 @@ public class PlacedDeviceEntity extends Entity {
             discard();
             return;
         }
-        if (definition.lifetimeTicks() != null && tickCount > definition.lifetimeTicks()) {
-            discard();
-            return;
+        if (definition.lifetimeTicks() != null) {
+            long now = level().getGameTime();
+            // 用世界刻记录到期时刻，避免区块卸载重载后实体 tickCount 归零导致寿命重置。
+            if (despawnTime <= 0L) {
+                despawnTime = now + Math.max(0, definition.lifetimeTicks());
+            } else if (now >= despawnTime) {
+                discard();
+                return;
+            }
         }
         ensureState(definition);
         for (EquipmentComponent component : definition.components()) {
@@ -380,10 +387,11 @@ public class PlacedDeviceEntity extends Entity {
         if (entities.isEmpty()) {
             return;
         }
-        if (tickCount < motionNextAlertTick) {
+        long now = level().getGameTime();
+        if (now < motionNextAlertTime) {
             return;
         }
-        motionNextAlertTick = tickCount + Math.max(0, motion.alertCooldownTicks());
+        motionNextAlertTime = now + Math.max(0, motion.alertCooldownTicks());
         Entity nearest = null;
         int count = 0;
         double nearestDistance = Double.MAX_VALUE;
@@ -591,7 +599,8 @@ public class PlacedDeviceEntity extends Entity {
         apsAmmo = tag.getInt("ApsAmmo");
         apsReloadProgress = tag.getInt("ApsReloadProgress");
         apsCooldownTicks = tag.getInt("ApsCooldown");
-        motionNextAlertTick = tag.getInt("MotionNextAlert");
+        motionNextAlertTime = tag.getLong("MotionNextAlertTime");
+        despawnTime = tag.getLong("DespawnTime");
     }
 
     @Override
@@ -611,6 +620,7 @@ public class PlacedDeviceEntity extends Entity {
         tag.putInt("ApsAmmo", apsAmmo);
         tag.putInt("ApsReloadProgress", apsReloadProgress);
         tag.putInt("ApsCooldown", apsCooldownTicks);
-        tag.putInt("MotionNextAlert", motionNextAlertTick);
+        tag.putLong("MotionNextAlertTime", motionNextAlertTime);
+        tag.putLong("DespawnTime", despawnTime);
     }
 }

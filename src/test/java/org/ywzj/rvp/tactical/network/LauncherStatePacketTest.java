@@ -34,4 +34,14 @@ class LauncherStatePacketTest {
                 new ResourceLocation("rvp_gadget:pzf3"), true, "rocket", 0);
         assertEquals(0, done.reloadElapsedTicks());
     }
+
+    @Test
+    void equipmentTabRoundTripKeepsDefinitionOrder() {
+        FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+        S2CEquipmentTab tab = new S2CEquipmentTab(java.util.List.of(
+                new ResourceLocation("rvp_gadget:c4"),
+                new ResourceLocation("rvp_gadget:pzf3")));
+        S2CEquipmentTab.encode(tab, buf);
+        assertEquals(tab, S2CEquipmentTab.decode(buf));
+    }
 }

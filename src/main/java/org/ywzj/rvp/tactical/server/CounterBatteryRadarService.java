@@ -242,6 +242,14 @@ public final class CounterBatteryRadarService {
         }
     }
 
+    /** 切换维度后客户端已清空旧维度标记，补发新维度的可见标记快照。 */
+    @SubscribeEvent
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            sendTo(player);
+        }
+    }
+
     @SubscribeEvent
     public static void onStop(ServerStoppingEvent event) {
         RADARS.clear();

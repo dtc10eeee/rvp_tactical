@@ -36,4 +36,10 @@ public final class ClientEquipmentObbModels {
     public static Optional<ResourceLocation> definitionForWeapon(ResourceLocation weaponId) {
         return Optional.ofNullable(definitionsByWeapon.get(weaponId));
     }
+
+    public static void clear() {
+        structureModelsByWeapon = Map.of();
+        placeableDefinitions = Set.of();
+        definitionsByWeapon = Map.of();
+    }
 }

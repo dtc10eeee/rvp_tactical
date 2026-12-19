@@ -56,6 +56,14 @@ public final class EquipmentVehicleInteractHandler {
         pendingInteractions.clear();
     }
 
+    /** 玩家离线时清掉尚未配对的命中缓存，避免重连后误用旧请求。 */
+    @SubscribeEvent
+    public static void onLogout(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedOutEvent event) {
+        UUID id = event.getEntity().getUUID();
+        surfaceHints.remove(id);
+        pendingInteractions.remove(id);
+    }
+
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
         ItemStack stack = event.getItemStack();
@@ -80,7 +88,7 @@ public final class EquipmentVehicleInteractHandler {
             EquipmentService.INSTANCE.useOnVehicle(player, stack, vehicle);
             return;
         }
-        long gameTime = player.serverLevel().getGameTime();
+        long gameTime = ServerClock.now(player.serverLevel());
         SurfaceHint hint = surfaceHints.remove(player.getUUID());
         if (hint != null && hint.message().vehicleId() == vehicle.getId()
                 && hint.message().hand() == event.getHand()
@@ -97,7 +105,7 @@ public final class EquipmentVehicleInteractHandler {
         if (player.isPassenger() || !(player.level() instanceof ServerLevel level)) {
             return;
         }
-        long gameTime = level.getGameTime();
+        long gameTime = ServerClock.now(level);
         PendingInteraction pending = pendingInteractions.get(player.getUUID());
         if (pending != null && pending.vehicleId() == message.vehicleId()) {
             pendingInteractions.remove(player.getUUID());
