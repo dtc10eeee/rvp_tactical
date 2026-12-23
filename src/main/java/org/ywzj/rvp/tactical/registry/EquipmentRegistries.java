@@ -1,5 +1,8 @@
 package org.ywzj.rvp.tactical.registry;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -15,6 +18,8 @@ import net.minecraftforge.registries.RegistryObject;
 import org.ywzj.vehicle.all.AllItems;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 import org.ywzj.rvp.tactical.entity.PlacedDeviceEntity;
+import org.ywzj.rvp.tactical.item.BfmcArmorItem;
+import org.ywzj.rvp.tactical.item.BfmcArmorSet;
 import org.ywzj.rvp.tactical.item.EquipmentItem;
 import org.ywzj.rvp.tactical.item.EquipmentStackData;
 import org.ywzj.rvp.tactical.item.RemoteDetonatorItem;
@@ -34,6 +39,9 @@ public final class EquipmentRegistries {
             "placed_device", () -> EntityType.Builder.<PlacedDeviceEntity>of(PlacedDeviceEntity::new, MobCategory.MISC)
                     .sized(0.8F, 0.8F).clientTrackingRange(8).updateInterval(10)
                     .build(new ResourceLocation(TacticalEquipmentMod.MOD_ID, "placed_device").toString()));
+
+    /** BFMC 整身护甲：单件胸甲/头盔通过 SBM 骨骼渲染全套护甲。 */
+    public static final Map<BfmcArmorSet, RegistryObject<BfmcArmorItem>> BFMC_ARMORS = registerBfmcArmors();
 
     /** 通用道具物品：定义 ID 存在物品栈 NBT，物品不按配置逐个注册。 */
     public static final RegistryObject<Item> EQUIPMENT = ITEMS.register("equipment",
@@ -88,8 +96,17 @@ public final class EquipmentRegistries {
                         output.accept(AMMO_SRAW.get());
                         output.accept(AMMO_M72A1.get());
                         output.accept(AMMO_G84.get());
+                        BFMC_ARMORS.values().forEach(armor -> output.accept(armor.get()));
                     })
                     .build());
+
+    private static Map<BfmcArmorSet, RegistryObject<BfmcArmorItem>> registerBfmcArmors() {
+        EnumMap<BfmcArmorSet, RegistryObject<BfmcArmorItem>> map = new EnumMap<>(BfmcArmorSet.class);
+        for (BfmcArmorSet set : BfmcArmorSet.values()) {
+            map.put(set, ITEMS.register(set.itemId(), () -> new BfmcArmorItem(set, new Item.Properties())));
+        }
+        return Collections.unmodifiableMap(map);
+    }
 
     private EquipmentRegistries() {}
 

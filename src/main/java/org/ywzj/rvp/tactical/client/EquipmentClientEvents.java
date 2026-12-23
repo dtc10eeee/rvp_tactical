@@ -1,5 +1,6 @@
 package org.ywzj.rvp.tactical.client;
 
+import com.github.mcmodderanchor.simplebedrockmodel.v2.event.RegisterV2BedrockResourcesEvent;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
@@ -10,6 +11,7 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.ywzj.rvp.tactical.TacticalEquipmentMod;
 import org.ywzj.rvp.tactical.client.render.PlacedDeviceRenderer;
+import org.ywzj.rvp.tactical.item.BfmcArmorSet;
 import org.ywzj.rvp.tactical.registry.EquipmentRegistries;
 
 @Mod.EventBusSubscriber(modid = TacticalEquipmentMod.MOD_ID, value = Dist.CLIENT,
@@ -21,6 +23,15 @@ public final class EquipmentClientEvents {
     @SubscribeEvent
     public static void onModels(net.minecraftforge.client.event.ModelEvent.ModifyBakingResult event) {
         PassengerItemModel.register(event);
+    }
+
+    @SubscribeEvent
+    public static void onRegisterV2BedrockResources(RegisterV2BedrockResourcesEvent event) {
+        for (BfmcArmorSet set : BfmcArmorSet.values()) {
+            event.treeModel(set.modelId()).register();
+        }
+        org.apache.logging.log4j.LogManager.getLogger("rvp_gadget").info(
+                "[rvp_gadget] 已注册 BFMC 护甲 SBM V2 模型 {} 个", BfmcArmorSet.values().length);
     }
 
     @SubscribeEvent
