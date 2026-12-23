@@ -8,10 +8,12 @@ import com.github.mcmodderanchor.simplebedrockmodel.v2.common.model.tree.TreeBed
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
@@ -24,9 +26,6 @@ import org.jetbrains.annotations.Nullable;
  * 该重载只遍历 cube 通道；本模组护甲全为 poly_mesh，因此改为调用 MultiBufferSource 双 RenderType 重载。</p>
  */
 public final class BfmcArmorRenderer extends GeoArmorRendererV2 {
-
-    private static final org.apache.logging.log4j.Logger LOGGER =
-            org.apache.logging.log4j.LogManager.getLogger("rvp_gadget");
 
     public BfmcArmorRenderer(TreeBedrockModel model, EquipmentSlot slot, ResourceLocation texture) {
         super(model, slot, texture);
@@ -64,7 +63,12 @@ public final class BfmcArmorRenderer extends GeoArmorRendererV2 {
         } finally {
             poseStack.popPose();
         }
-        LOGGER.debug("[rvp_gadget] BFMC 护甲 SBM 双通道渲染 texture={}", getTexture());
+    }
+
+    /** FMUR 同样不在第一人称显示自身护甲：屏蔽 SBM 默认的 RenderArmEvent 护甲手臂绘制。 */
+    @Override
+    public void renderFirstPersonArmorArm(AbstractClientPlayer player, HumanoidArm arm, PoseStack poseStack,
+                                          MultiBufferSource bufferSource, int packedLight) {
     }
 
     private static void show(@Nullable BoneState bone) {
