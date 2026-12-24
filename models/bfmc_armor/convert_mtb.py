@@ -5,6 +5,8 @@ SRC = r"D:\ywzj\ywzj\models\BFMC模型源文件\BFMC模型源文件\护甲"
 OUT = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(OUT, "out")
 MOD_ASSETS = os.path.normpath(os.path.join(OUT, "..", "..", "rvp_gadget", "assets", "rvp_gadget"))
+# RGF 突击兵军服：1.7.10 BFMC Gun Pack 中 RUASS_body 复用 US_Assault 模型，仅替换此贴图
+RU_TEXTURE_SRC = os.path.join(OUT, "RU_Assault_1.png")
 
 # BFMC Model.txt Element field[4] -> SBM armor bone names / pivots (matches SBM GeoArmorRendererV2)
 ARMOR_BONES = {
@@ -373,9 +375,42 @@ def convert_one(mtb_path):
     total_verts = sum(len(pm['poly_mesh']['positions']) for pm in part_meshes)
     return name, len(els), total_tris, bbox, total_verts, [pm['name'] for pm in part_meshes]
 
+def convert_ru_variant():
+    """生成 RGF 突击兵军服用贴图与参考视图；几何复用 us_assault 的 Bedrock 模型。"""
+    name = 'ru_assault'
+    meta, els, _ = parse_mtb(os.path.join(SRC, 'ModelUS_Assault.mtb'))
+    tex = Image.open(RU_TEXTURE_SRC).convert('RGBA')
+    all_tris, all_normals = [], []
+    for part in sorted(ARMOR_BONES):
+        part_els = [el for el in els if el.get('part') == part]
+        if not part_els:
+            continue
+        tris = build_triangles(build_raw_faces(meta, part_els))
+        if not tris:
+            continue
+        normals = smooth_normals(tris)
+        all_tris.extend(tris)
+        all_normals.extend(normals)
+    xs = [p[0] for t in all_tris for p in t['p']]
+    ys = [p[1] for t in all_tris for p in t['p']]
+    zs = [p[2] for t in all_tris for p in t['p']]
+    bbox = (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
+    d = os.path.join(OUT_DIR, name)
+    os.makedirs(d, exist_ok=True)
+    write_obj(os.path.join(d, name + '.obj'), name, all_tris, all_normals)
+    write_mtl(os.path.join(d, name + '.mtl'), name)
+    tex.save(os.path.join(d, name + '.png'))
+    render_preview(all_tris, tex, os.path.join(d, 'preview.png'))
+    tex_dir = os.path.join(MOD_ASSETS, 'textures', 'bedrock', 'armor')
+    os.makedirs(tex_dir, exist_ok=True)
+    tex.save(os.path.join(tex_dir, name + '.png'))
+    return name, len(els), len(all_tris), bbox
+
 if __name__ == '__main__':
     files = sorted(glob.glob(os.path.join(SRC, '*.mtb')))
     print('models:', len(files))
     for f in files:
         name, ne, nt, bbox, nv, bones = convert_one(f)
         print(f'{name}: boxes={ne} tris={nt} verts={nv} bones={bones} bbox=({bbox[0]:.1f},{bbox[1]:.1f},{bbox[2]:.1f})..({bbox[3]:.1f},{bbox[4]:.1f},{bbox[5]:.1f})')
+    name, ne, nt, bbox = convert_ru_variant()
+    print(f'{name}: boxes={ne} tris={nt} (reuses us_assault model) bbox=({bbox[0]:.1f},{bbox[1]:.1f},{bbox[2]:.1f})..({bbox[3]:.1f},{bbox[4]:.1f},{bbox[5]:.1f})')

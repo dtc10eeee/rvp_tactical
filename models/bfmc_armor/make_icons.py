@@ -69,6 +69,27 @@ def render_icon(tris, tex):
     return canvas
 
 
+def build_tris(meta, els):
+    tris = []
+    for part in sorted(c.ARMOR_BONES):
+        part_els = [el for el in els if el.get('part') == part]
+        if part_els:
+            tris.extend(c.build_triangles(c.build_raw_faces(meta, part_els)))
+    return tris
+
+
+def write_icon(name, tris, tex):
+    icon = render_icon(tris, tex)
+    icon.save(os.path.join(ICON_DIR, 'armor_' + name + '.png'))
+    model = {
+        'parent': 'item/generated',
+        'textures': {'layer0': 'rvp_gadget:item/armor_' + name},
+    }
+    with open(os.path.join(MODEL_DIR, 'armor_' + name + '.json'), 'w', encoding='utf-8', newline='\n') as fp:
+        json.dump(model, fp, ensure_ascii=False, indent=2)
+    print('icon', name, icon.size)
+
+
 def main():
     src = c.SRC
     for f in sorted(os.listdir(src)):
@@ -76,21 +97,10 @@ def main():
             continue
         p = os.path.join(src, f)
         meta, els, tex = c.parse_mtb(p)
-        name = c.snake_model_name(f)
-        tris = []
-        for part in sorted(c.ARMOR_BONES):
-            part_els = [el for el in els if el.get('part') == part]
-            if part_els:
-                tris.extend(c.build_triangles(c.build_raw_faces(meta, part_els)))
-        icon = render_icon(tris, tex)
-        icon.save(os.path.join(ICON_DIR, 'armor_' + name + '.png'))
-        model = {
-            'parent': 'item/generated',
-            'textures': {'layer0': 'rvp_gadget:item/armor_' + name},
-        }
-        with open(os.path.join(MODEL_DIR, 'armor_' + name + '.json'), 'w', encoding='utf-8', newline='\n') as fp:
-            json.dump(model, fp, ensure_ascii=False, indent=2)
-        print('icon', name, icon.size)
+        write_icon(c.snake_model_name(f), build_tris(meta, els), tex)
+    # RGF 突击兵军服复用 US_Assault 模型，仅换 RU 贴图
+    ru_meta, ru_els, _ = c.parse_mtb(os.path.join(src, 'ModelUS_Assault.mtb'))
+    write_icon('ru_assault', build_tris(ru_meta, ru_els), Image.open(c.RU_TEXTURE_SRC).convert('RGBA'))
 
 
 if __name__ == '__main__':

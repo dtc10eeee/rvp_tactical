@@ -27,11 +27,14 @@ public final class EquipmentClientEvents {
 
     @SubscribeEvent
     public static void onRegisterV2BedrockResources(RegisterV2BedrockResourcesEvent event) {
+        java.util.Set<net.minecraft.resources.ResourceLocation> registered = new java.util.HashSet<>();
         for (BfmcArmorSet set : BfmcArmorSet.values()) {
-            event.treeModel(set.modelId()).register();
+            if (registered.add(set.modelId())) {
+                event.treeModel(set.modelId()).register();
+            }
         }
         org.apache.logging.log4j.LogManager.getLogger("rvp_gadget").info(
-                "[rvp_gadget] 已注册 BFMC 护甲 SBM V2 模型 {} 个", BfmcArmorSet.values().length);
+                "[rvp_gadget] 已注册 BFMC 护甲 SBM V2 模型 {} 个", registered.size());
     }
 
     @SubscribeEvent

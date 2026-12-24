@@ -17,20 +17,28 @@ public enum BfmcArmorSet {
     US_ASSAULT("us_assault", ArmorItem.Type.CHESTPLATE),
     US_ENGINEER("us_engineer", ArmorItem.Type.CHESTPLATE),
     US_RECON("us_recon", ArmorItem.Type.CHESTPLATE),
-    US_SUPPORT("us_support", ArmorItem.Type.CHESTPLATE);
+    US_SUPPORT("us_support", ArmorItem.Type.CHESTPLATE),
+    /** RGF 突击兵军服复用 US_Assault 模型，仅替换贴图。 */
+    RU_ASSAULT("ru_assault", "us_assault", ArmorItem.Type.CHESTPLATE);
 
+    private final String textureName;
     private final String modelName;
     private final ArmorItem.Type armorType;
     private final ResourceLocation modelId;
     private final ResourceLocation texture;
     private final String itemId;
 
-    BfmcArmorSet(String modelName, ArmorItem.Type armorType) {
+    BfmcArmorSet(String textureName, ArmorItem.Type armorType) {
+        this(textureName, textureName, armorType);
+    }
+
+    BfmcArmorSet(String textureName, String modelName, ArmorItem.Type armorType) {
+        this.textureName = textureName;
         this.modelName = modelName;
         this.armorType = armorType;
         this.modelId = new ResourceLocation(TacticalEquipmentMod.MOD_ID, "armor/" + modelName);
-        this.texture = new ResourceLocation(TacticalEquipmentMod.MOD_ID, "textures/bedrock/armor/" + modelName + ".png");
-        this.itemId = "armor_" + modelName;
+        this.texture = new ResourceLocation(TacticalEquipmentMod.MOD_ID, "textures/bedrock/armor/" + textureName + ".png");
+        this.itemId = "armor_" + textureName;
     }
 
     public String modelName() {
